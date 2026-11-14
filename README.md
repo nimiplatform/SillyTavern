@@ -17,9 +17,24 @@ selection, and the first launch keeps the original PC startup preference.
 During view restoration, startup/chat-change Quick Reply automation is suppressed;
 normal user actions resume after restoration. The original 441 unit tests and
 23 Web/mobile regressions, relevant ESLint, mobile/Capacitor build and Android
-assembly passed. This candidate's Save-return and reconnect are **NOT-VERIFIED**
-pending the device slot; prior filename, original business and AI evidence is
-retained below.
+assembly passed. The final candidate's affected Android path passed: formal
+login reused the original 17 grants; opening ST-6142 and saving its TXT through
+SAF returned automatically to the same two-message conversation and original
+63 answer. The saved-name notice correctly showed Android's `(2)` suffix.
+Formal Disconnect removed the iframe; the first Connect restored the same
+conversation with an empty composer and no new message, greeting or generation.
+Screenshots are `05-save-restored-current-chat.png` and
+`06-first-reconnect-current-chat.png` under
+`.nimi/local/ui-audit/2026-11-15-android/`.
+
+The PC settings file and ST-6142 chat retained identical hashes and lengths
+across this slice, while their modification times changed. This is not a zero-write
+claim: the original TXT export saves the current chat before export, and the
+original character UI refresh schedules settings persistence. No changed stored
+value was observed. Automated-command suppression and missing-chat/account/scope
+boundaries have focused regression coverage; those configured command/group/error
+scenarios were not additionally exercised on the device. Prior filename, original
+business and AI evidence is retained below.
 
 The earlier save-name repair candidate is
 `.nimi/local/android-candidates/sillytavern-1.19.7-integration-kit-rc4-save-name-20261115-045722-debug.apk`
@@ -41,7 +56,8 @@ name. Its **180 bytes** matched the previously saved original. Evidence:
 `.nimi/local/ui-audit/2026-11-15-android/04-save-actual-suffixed-name.png` and
 `st6142-suffixed.txt`. No AI was run. The Save-return scope mounted Recent Chats
 automatically, with the original ST-6142 and ST-6151 entries intact; restoring
-the open chat selection is a separate observed UI defect under repair. The
+the open chat selection was the separate UI defect fixed and rechecked by the
+05:14 candidate above. The
 01:09 business acceptance below remains evidence for the unchanged workflow.
 
 This Android slice starts from the existing Nimi fork at `e8e9b6db3`, upstream [SillyTavern](https://github.com/SillyTavern/SillyTavern), with its AGPL-3.0 license, original UI and data formats retained. All earlier uncommitted Web adaptation and governance work remains. The complete `integration-20261114-android-http-rc.4` set is retained under `.nimi/local/packages/`; only Kit's override changes to rc.4, while its declaration remains the tool-supported `^0.24.0-rc.1`. SDK, App Tools and Windows native bytes remain the previous frozen versions. No source package or shared platform code was modified.
