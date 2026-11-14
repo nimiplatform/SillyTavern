@@ -1,10 +1,12 @@
 import { jest } from '@jest/globals';
 import { invokeIntegrationCall } from '../public/scripts/nimi/integration-call.js';
+import { bindMobileWorkspace } from '../public/scripts/nimi/mobile-bridge.js';
+
+/* global globalThis */
 
 const pending = { callId: 'original-call', status: 'accepted', targetRef: 'service', operation: 'read' };
 const request = { targetRef: 'service', operation: 'read', inputJson: '{}' };
-function fixture(overrides = {}) {
-    const controller = new AbortController();
+function fixture(overrides = {}, controller = new AbortController()) {
     const work = { signal: controller.signal, guard: () => controller.signal.throwIfAborted(), end: jest.fn() };
     const integration = { invoke: jest.fn(async () => pending), getCall: jest.fn(async () => pending),
         cancelCall: jest.fn(async () => ({ ...pending, status: 'unconfirmed' })), ...overrides };
@@ -67,4 +69,49 @@ test('cancellation failure does not become a confirmed canceled effect', async (
     expect(error.call).toEqual(pending);
     expect(error.unconfirmed).toBe(true);
     expect(error.cancellationError).toBe(failed);
+});
+
+test('a synchronous cancellation failure preserves the original stop and is attempted only once', async () => {
+    const failed = new Error('cancellation transport is no longer available');
+    const stopped = new DOMException('Original stop reason', 'AbortError');
+    const f = fixture({ cancelCall: jest.fn(() => { throw failed; }) });
+    await jest.advanceTimersByTimeAsync(0);
+    f.controller.abort(stopped);
+    const error = await f.outcome;
+    expect(error).toBe(stopped);
+    expect(error.call).toEqual(pending);
+    expect(error.unconfirmed).toBe(true);
+    expect(error.confirmedFailure).toBe(false);
+    expect(error.cancellationError).toBe(failed);
+    expect(f.integration.invoke).toHaveBeenCalledTimes(1);
+    expect(f.integration.cancelCall).toHaveBeenCalledTimes(1);
+    expect(f.work.end).toHaveBeenCalledTimes(1);
+});
+
+test('ending the captured mobile scope keeps the original accepted call and conversion failure', async () => {
+    const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const scope = new AbortController();
+    Object.defineProperty(globalThis, 'document', { configurable: true,
+        value: { getElementById: id => id === 'nimi-mobile-workspace' ? {} : null } });
+    try {
+        bindMobileWorkspace({ sdkInput: value => structuredClone(value) }, scope.signal);
+        const stopped = new DOMException('Mobile scope ended', 'AbortError');
+        const f = fixture({}, scope);
+        await jest.advanceTimersByTimeAsync(0);
+        scope.abort(stopped);
+        const error = await f.outcome;
+        expect(error).toBe(stopped);
+        expect(error.call).toEqual(pending);
+        expect(error.unconfirmed).toBe(true);
+        expect(error.confirmedFailure).toBe(false);
+        expect(error.cancellationError?.message).toMatch(/connection ended/);
+        expect(f.integration.invoke).toHaveBeenCalledTimes(1);
+        expect(f.integration.cancelCall).not.toHaveBeenCalled();
+        expect(f.integration.getCall).not.toHaveBeenCalled();
+        expect(f.work.end).toHaveBeenCalledTimes(1);
+        expect(() => bindMobileWorkspace({}, new AbortController().signal)).toThrow('cannot be rebound');
+    } finally {
+        if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+        else delete globalThis.document;
+    }
 });

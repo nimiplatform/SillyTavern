@@ -2,6 +2,7 @@ import { beginNimiOperation, getNimiClient, requireNimiCapability, planAppAiChat
 import { resultReceipt, serializeNimi, resolveNimiReceipt, nimiFailureDetails } from './history.js';
 import { getRequestHeaders } from '../../script.js';
 import { requireCompleteText, toNimiMessages, toScenarioInput, combineInitialSystemParagraphs } from './model-input.js';
+import { toSdkInput, toSdkOptions } from './mobile-bridge.js';
 
 async function uploadPart(part, operation) {
     operation.guard();
@@ -23,7 +24,7 @@ async function uploadPart(part, operation) {
     if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'audio/wav', 'audio/mpeg', 'video/mp4'].includes(mimeType)) throw new Error(`This media MIME is unavailable in Nimi text input: ${mimeType}`);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     operation.guard();
-    const upload = await getNimiClient().ai.artifacts.upload({ bytes, mimeType });
+    const upload = await getNimiClient().ai.artifacts.upload(toSdkInput({ bytes, mimeType }));
     operation.guard();
     return { type: 'artifact-ref', artifactId: upload.artifactId, mediaType: upload.mimeType };
 }
@@ -42,7 +43,7 @@ function stResult(result, receipt) {
 }
 async function executeCandidate(request, operation) {
     operation.guard();
-    const response = await getNimiClient().ai.scenario.execute(toScenarioInput(request), { signal: operation.signal, timeoutMs: 120000 });
+    const response = await getNimiClient().ai.scenario.execute(toSdkInput(toScenarioInput(request)), toSdkOptions({ signal: operation.signal, timeoutMs: 120000 }));
     operation.guard();
     if (response.output.type !== 'text-generate') throw new Error('Unexpected Nimi text result.');
     return commonResult(response.output, response.traceId);
@@ -128,7 +129,7 @@ export async function sendNimiText(type, data, signal) {
                         let text = '';
                         let done;
                         let traceId;
-                        const stream = await getNimiClient().ai.text.streamTurn(localInput);
+                        const stream = await getNimiClient().ai.text.streamTurn(toSdkInput(localInput));
                         const abort = () => { void stream.cancel().catch(() => {}); };
                         operation.signal.addEventListener('abort', abort, { once: true });
                         try {

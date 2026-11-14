@@ -192,6 +192,12 @@ function redirectToHome() {
     // Set the pathname to root and keep the updated query string
     currentUrl.pathname = '/';
 
+    if (document.body.dataset.nimiBusinessLogin === 'true') {
+        window.history.replaceState(null, '', currentUrl.toString());
+        window.dispatchEvent(new Event('nimi-business-login'));
+        return;
+    }
+
     // Redirect to the new URL
     window.location.href = currentUrl.toString();
 }

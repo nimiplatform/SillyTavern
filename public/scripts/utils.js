@@ -17,6 +17,7 @@ import { getTagsList } from './tags.js';
 import { groups, selected_group } from './group-chats.js';
 import { getCurrentLocale, t } from './i18n.js';
 import { importWorldInfo } from './world-info.js';
+import { isNimiMobile, saveMobileFile } from './nimi/mobile-bridge.js';
 
 export const shiftUpByOne = (e, i, a) => a[i] = e + 1;
 export const shiftDownByOne = (e, i, a) => a[i] = e - 1;
@@ -403,8 +404,13 @@ export function shuffle(array) {
  * @param {string} contentType File content type.
  */
 export function download(content, fileName, contentType) {
-    const a = document.createElement('a');
     const file = new Blob([content], { type: contentType });
+    if (isNimiMobile()) return saveMobileFile(file, fileName).catch(error => {
+        // Callers that only handed a download to the browser must still surface a real device failure.
+        toastr.error(String(error.message || error));
+        return { canceled: true };
+    });
+    const a = document.createElement('a');
     a.href = URL.createObjectURL(file);
     a.download = fileName;
     a.click();

@@ -48,6 +48,7 @@ export function initNimiIntegration() {
         const content = document.createElement('div'); content.className = 'scrollableInner';
         panel.append(content);
         content.append(heading, description, main, source, status, retry, config);
+        window.dispatchEvent(new Event('nimi-ui-ready'));
         mountNimiMediaControls(content);
         mountNimiIntegrationTools(content);
         async function refresh() {

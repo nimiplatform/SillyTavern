@@ -1,3 +1,5 @@
+import { toSdkInput } from './mobile-bridge.js';
+
 function waitWhileCurrent(promise, signal) {
     return new Promise((resolve, reject) => {
         let settled = false;
@@ -31,7 +33,11 @@ export async function invokeIntegrationCall(integration, request, work, onIssued
     const cancelPending = () => {
         if (cancellation) return cancellation;
         if (!call || call.status !== 'accepted') return Promise.resolve();
-        cancellation = integration.cancelCall({ callId: call.callId }).then(observed => {
+        const callId = call.callId;
+        // Both realm conversion and the SDK method can throw synchronously when
+        // this captured scope ends. Memoize before either runs so abort and catch
+        // share one attempt, and keep cancellation failure on the original error.
+        cancellation = Promise.resolve().then(() => integration.cancelCall(toSdkInput({ callId }))).then(observed => {
             // A late accepted poll must not replace an already observed terminal.
             if (call.status === 'accepted') call = observed;
         }).catch(error => { cancellationError = error; });
@@ -43,7 +49,7 @@ export async function invokeIntegrationCall(integration, request, work, onIssued
         work.guard();
         // Keep observing the original acceptance even if the caller stops before
         // its ID arrives. That late ID is saved and canceled, never resubmitted.
-        const issued = integration.invoke(request).then(async value => {
+        const issued = integration.invoke(toSdkInput(request)).then(async value => {
             call = value;
             try { await onIssued?.(call); } finally {
                 if (stopping || signal.aborted) {
@@ -58,7 +64,7 @@ export async function invokeIntegrationCall(integration, request, work, onIssued
         while (call.status === 'accepted') {
             await waitWhileCurrent(new Promise(resolve => setTimeout(resolve, 300)), signal);
             work.guard();
-            const observed = await waitWhileCurrent(integration.getCall({ callId: call.callId }), signal);
+            const observed = await waitWhileCurrent(integration.getCall(toSdkInput({ callId: call.callId })), signal);
             if (call.status === 'accepted') call = observed;
         }
         work.guard();

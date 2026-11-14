@@ -1,4 +1,5 @@
 import { beginNimiOperation, getNimiClient, requireNimiCapability, getNimiResourceIdentity, getNimiSnapshot } from './platform.bundle.js';
+import { toSdkInput, toSdkOptions } from './mobile-bridge.js';
 
 let currentSpace;
 export function validateEmbeddingBatch(output, inputs) {
@@ -23,7 +24,7 @@ export async function nimiVectorArguments(inputs, purpose = 'retrieval-document'
         // List/delete require an actually Runtime-issued space before any model
         // output exists. This small embedding establishes that identity once.
         const texts = inputs.length ? inputs : ['SillyTavern retrieval index'];
-        const response = await getNimiClient().ai.scenario.execute({ type: 'text-embed', inputs: texts, purpose }, { signal: operation.signal });
+        const response = await getNimiClient().ai.scenario.execute(toSdkInput({ type: 'text-embed', inputs: texts, purpose }), toSdkOptions({ signal: operation.signal }));
         operation.guard();
         const batch = validateEmbeddingBatch(response.output, texts);
         if (inputs.length && currentSpace?.identity === identity && currentSpace.spaceId !== batch.spaceId) {

@@ -11580,8 +11580,8 @@ jQuery(async function () {
                 // success, handle response data
                 console.log(data);
                 await delay(250);
-                toastr.success(data.message);
-                download(data.result, body.exportfilename, mimeType);
+                const saved = await download(data.result, body.exportfilename, mimeType);
+                if (!saved?.canceled) toastr.success(data.message);
             }
         } catch (error) {
             // display error message

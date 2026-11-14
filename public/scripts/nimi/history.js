@@ -6,7 +6,7 @@ export function bindNimiReceipt(message, receipt) {
     if (receipt) Object.defineProperty(message, 'nimi', { value: receipt, writable: true, configurable: true });
 }
 export function serializeNimi(value) {
-    return JSON.parse(JSON.stringify(value, (_key, item) => item instanceof Uint8Array ? Array.from(item) : item));
+    return JSON.parse(JSON.stringify(value, (_key, item) => ArrayBuffer.isView(item) && Object.prototype.toString.call(item) === '[object Uint8Array]' ? Array.from(item) : item));
 }
 export function nimiFailureDetails(error) {
     return serializeNimi({ message: error.message, reasonCode: error.reasonCode, traceId: error.traceId,

@@ -1,3 +1,4 @@
+await import('./nimi-web-routes.mjs');
 import { build } from 'esbuild';
 
 await build({ entryPoints: ['src/electron/main.ts'], outfile: 'dist-electron/main.js',

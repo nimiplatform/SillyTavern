@@ -1,3 +1,5 @@
+import { isNimiWeb, getSillyWebScope } from './web-runtime.js';
+import { toSdkInput } from './mobile-bridge.js';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createNimiClient } from '@nimiplatform/sdk';
@@ -21,6 +23,7 @@ const listeners = new Set();
 
 // The generated reference's formal client construction; no endpoint or credential.
 export function getNimiClient() {
+    if(isNimiWeb()) return getSillyWebScope().client;
     client ??= createNimiClient({ localApp: { standardShell: createNimiLocalAppStandardShellSurface() } });
     return client;
 }
@@ -84,11 +87,14 @@ export function nimiSupports(feature, contract = 'text.generate') {
     return features?.includes(feature) ?? false;
 }
 async function readNimiConfig() {
-    const auth = await getNimiClient().auth.status();
-    if (!auth.sessionBound) {
-        snapshot = null;
-        cancelNimiWork(auth.reasonCode);
-        throw Object.assign(new Error(`Nimi access unavailable: ${auth.reasonCode}`), { reasonCode: auth.reasonCode, actionHint: auth.actionHint });
+    if(isNimiWeb()) getSillyWebScope();
+    else {
+        const auth = await getNimiClient().auth.status();
+        if (!auth.sessionBound) {
+            snapshot = null;
+            cancelNimiWork(auth.reasonCode);
+            throw Object.assign(new Error(`Nimi access unavailable: ${auth.reasonCode}`), { reasonCode: auth.reasonCode, actionHint: auth.actionHint });
+        }
     }
     const previousIdentity = getNimiResourceIdentity();
     const next = await getNimiClient().aiConfig.get();
@@ -128,10 +134,10 @@ export function mountNimiConfiguration(element, onChanged) {
             capabilityContracts={CAPABILITIES} capabilities={state?.config?.capabilities ?? (state === undefined ? undefined : null)}
             revision={state?.revision} effectiveSelections={state?.effectiveSelections}
             loading={loading} loadError={error} onRetry={refresh}
-            listOptions={query => getNimiClient().aiConfig.listOptions(query)}
+            listOptions={query => getNimiClient().aiConfig.listOptions(toSdkInput(query))}
             onOverwrite={async input => {
                 const before = getNimiResourceIdentity();
-                const result = await getNimiClient().aiConfig.overwrite(input);
+                const result = await getNimiClient().aiConfig.overwrite(toSdkInput(input));
                 await refresh();
                 if (result.outcome === 'committed') { cancelNimiWork('AI configuration changed'); onChanged?.(before !== getNimiResourceIdentity()); }
                 return result;
@@ -143,3 +149,5 @@ export function mountNimiConfiguration(element, onChanged) {
     return () => root.unmount();
 }
 window.addEventListener('pagehide', () => cancelNimiWork('Window closed or refreshed'));
+
+window.addEventListener('nimi-web-ended', () => cancelNimiWork('The original Web Runtime scope ended'));

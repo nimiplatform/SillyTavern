@@ -1,3 +1,4 @@
+import { webCacheName } from './nimi/web-runtime.js';
 import { localforage } from '../lib.js';
 import { characters, event_types, eventSource, main_api, nai_settings, online_status, this_chid } from '../script.js';
 import { power_user, registerDebugFunction } from './power-user.js';
@@ -154,7 +155,7 @@ const TOKENIZER_URLS = {
 };
 
 const textEncoder = new TextEncoder();
-const objectStore = localforage.createInstance({ name: 'SillyTavern_ChatCompletions' });
+const objectStore = localforage.createInstance({ name: webCacheName('SillyTavern_ChatCompletions') });
 
 let tokenCache = {};
 

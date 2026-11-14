@@ -1,3 +1,4 @@
+import { webCacheName } from './nimi/web-runtime.js';
 import {
     main_api,
     saveSettingsDebounced,
@@ -19,7 +20,7 @@ const SELECT_SAMPLER = {
     HIDDEN: 'hidden',
 };
 
-const textGenObjectStore = localforage.createInstance({ name: 'SillyTavern_TextCompletions' });
+const textGenObjectStore = localforage.createInstance({ name: webCacheName('SillyTavern_TextCompletions') });
 let selectedSamplers = {};
 
 // Goal 1: show popup with all samplers for active API

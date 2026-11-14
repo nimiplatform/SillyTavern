@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, webContents, utilityProcess } from 'electron';
 import { configureNimiElectronAppHostProfile } from '@nimiplatform/kit/shell/electron/host-profile';
 import fs from 'node:fs';
+import { SillyTavernDataProvider } from './web-provider.mjs';
 import { sillyTavernDataRoot } from '../../scripts/nimi-data-root.mjs';
 
 declare const __NIMI_ELECTRON_PRODUCTION__: boolean;
@@ -42,6 +43,9 @@ const allowedRendererUrls = [rendererUrl];
 let resettingRenderer = false;
 let quitting = false;
 let businessProcess: ReturnType<typeof utilityProcess.fork> | null = null;
+let dataProvider: SillyTavernDataProvider | undefined;
+let providerGeneration = 0;
+let retiringProvider: Promise<void> = Promise.resolve();
 
 app.setName("SillyTavern");
 app.setAppUserModelId(NATIVE_BUNDLE_IDENTIFIER);
@@ -59,7 +63,19 @@ void app.whenReady().then(async () => {
     allowedRendererUrls,
     assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
     ipcMain,
-    onSessionInvalidated: resetAccountScopedRenderer,
+    onSessionReady: services => {
+      const generation = ++providerGeneration;
+      const previous = dataProvider; dataProvider = undefined;
+      retiringProvider = retiringProvider.then(()=>previous?.close()).then(()=>{
+        if(generation === providerGeneration && !quitting) dataProvider = new SillyTavernDataProvider(services.integration, rendererUrl, path.join(app.getPath('temp'),'sillytavern-web',String(generation)));
+      });
+    },
+    onSessionInvalidated: () => {
+      providerGeneration++;
+      const previous = dataProvider; dataProvider = undefined;
+      retiringProvider = retiringProvider.then(()=>previous?.close());
+      resetAccountScopedRenderer();
+    },
   });
   await createMainWindow();
   app.on('activate', () => {
@@ -70,7 +86,7 @@ void app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && !resettingRenderer && BrowserWindow.getAllWindows().length === 0) app.quit();
 });
-app.on('before-quit', () => { quitting = true; businessProcess?.kill(); });
+app.on('before-quit', () => { quitting = true; void dataProvider?.close(); businessProcess?.kill(); });
 
 // A revoked/account-changed scope must not leave renderer timers or queued
 // promises alive to use the rebound Host. This does not run on normal renewal.

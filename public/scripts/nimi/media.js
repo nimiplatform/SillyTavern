@@ -2,6 +2,7 @@ import { getRequestHeaders } from '../../script.js';
 import { beginNimiOperation, getNimiClient, requireNimiCapability, getNimiResourceIdentity, observeNimiMediaJob } from './platform.bundle.js';
 import { serializeNimi } from './history.js';
 import { sendNimiText } from './text.js';
+import { toSdkInput, toSdkOptions } from './mobile-bridge.js';
 
 const contracts = { 'image-generate': 'image.generate', 'speech-synthesize': 'audio.synthesize', 'speech-transcribe': 'audio.transcribe', 'voice-create': 'voice.create' };
 const jobMetadata = job => ({ ...job, artifacts: job.artifacts.map(({ bytes: _bytes, ...artifact }) => artifact) });
@@ -65,7 +66,7 @@ export async function runNimiMediaJob(spec, { signal, onSubmitted, inputAssets =
         operation.guard();
         await saveRecord(id, { status: 'submitting', clientSubmissionId, scenarioType: spec.type, resourceIdentity: getNimiResourceIdentity(selection), input }, inputs, operation.signal);
         operation.guard();
-        const submitted = await getNimiClient().ai.scenarioJobs.submit(spec, clientSubmissionId ? { clientSubmissionId } : undefined);
+        const submitted = await getNimiClient().ai.scenarioJobs.submit(toSdkInput(spec), clientSubmissionId ? toSdkInput({ clientSubmissionId }) : undefined);
         job = submitted.job;
         if (operation.signal.aborted) {
             await getNimiClient().ai.scenarioJobs.cancel(job.jobId, 'sillytavern-canceled-during-submission');
@@ -113,7 +114,7 @@ export async function generateNimiImage(prompt, negativePrompt, settings, signal
             operation.guard();
             const bytes = new Uint8Array(await blob.arrayBuffer());
             const mimeType = blob.type.split(';')[0];
-            const upload = await getNimiClient().ai.artifacts.upload({ bytes, mimeType });
+            const upload = await getNimiClient().ai.artifacts.upload(toSdkInput({ bytes, mimeType }));
             operation.guard();
             referenceImageArtifactId = upload.artifactId;
             const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -163,8 +164,8 @@ export async function decideNimiExpression(text, labels, instructions) {
     const operation = beginNimiOperation();
     try {
         await requireNimiCapability('text.decide'); operation.guard();
-        const response = await getNimiClient().ai.scenario.execute({ type: 'text-decide', state: { text },
-            questions: [{ id: 'expression', kind: 'choice', instructions: { text: instructions || 'Choose the expression that best fits this character speech.' }, candidates: labels.map(id => ({ id })) }] }, { signal: operation.signal });
+        const response = await getNimiClient().ai.scenario.execute(toSdkInput({ type: 'text-decide', state: { text },
+            questions: [{ id: 'expression', kind: 'choice', instructions: { text: instructions || 'Choose the expression that best fits this character speech.' }, candidates: labels.map(id => ({ id })) }] }), toSdkOptions({ signal: operation.signal }));
         operation.guard();
         const answer = response.output.answers[0];
         if (answer.kind !== 'choice') throw new Error('Unexpected expression decision.');

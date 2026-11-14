@@ -6,6 +6,7 @@ manifest_role: submitted-input
 app_access:
   - runtime.consume
   - integration.consume
+  - integration.provide
 capability_contract_refs:
   - text.generate
   - text.embed
@@ -34,9 +35,17 @@ metadata:
   release_notes: NIMI_RELEASE_NOTES.md
   author: SillyTavern contributors
 local_development:
+  mobile:
+    command: pnpm run dev:android
   electron:
     renderer_origin: http://127.0.0.1:1476
     host_source_directory: src/electron
+  web:
+    command: pnpm run dev:web-renderer
+    local:
+      origin: https://127.0.0.1:4491
+      redirect_uri: https://127.0.0.1:4491/
+      client_id: org.nimiplatform.sillytavern.web.dev
 safety_profile:
   intended_audience: adult
   content_descriptors:

@@ -67,3 +67,18 @@ test-results/
 /public/scripts/nimi/platform.bundle.js
 /public/css/nimi-kit.css
 /public/lib.bundle.js
+
+# Local Web source and generated Web carrier assets
+.env.web.local
+public/scripts/nimi/web-entry.bundle.js
+public/scripts/nimi/web-platform.bundle.js
+
+# Local Android container outputs
+dist-mobile/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/local.properties
