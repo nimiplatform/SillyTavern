@@ -14,9 +14,16 @@ returned URI's `DISPLAY_NAME`; the optional actual name reaches the identity
 notice. Unavailable metadata yields a success notice without a filename, never
 the proposed name. Three focused transfer/result regressions cover renamed and
 unavailable metadata, scope end during Save, cancellation and short writes.
-Mobile/Capacitor build and Java tests/Android assembly passed. The new candidate's
-real renamed Save is **NOT-VERIFIED** pending the device slot; the 01:09 business
-acceptance below remains evidence for the unchanged workflow.
+Mobile/Capacitor build and Java tests/Android assembly passed. The new candidate
+was installed over the original App and formally signed in with the existing
+17 grants. The original ST-6142 TXT Save produced Android's collision name
+`Web 独立验收 ST-6142 (1).txt`; the identity notice displayed that exact actual
+name. Its **180 bytes** matched the previously saved original. Evidence:
+`.nimi/local/ui-audit/2026-11-15-android/04-save-actual-suffixed-name.png` and
+`st6142-suffixed.txt`. No AI was run. The Save-return scope mounted Recent Chats
+automatically, with the original ST-6142 and ST-6151 entries intact; restoring
+the open chat selection is a separate observed UI defect under repair. The
+01:09 business acceptance below remains evidence for the unchanged workflow.
 
 This Android slice starts from the existing Nimi fork at `e8e9b6db3`, upstream [SillyTavern](https://github.com/SillyTavern/SillyTavern), with its AGPL-3.0 license, original UI and data formats retained. All earlier uncommitted Web adaptation and governance work remains. The complete `integration-20261114-android-http-rc.4` set is retained under `.nimi/local/packages/`; only Kit's override changes to rc.4, while its declaration remains the tool-supported `^0.24.0-rc.1`. SDK, App Tools and Windows native bytes remain the previous frozen versions. No source package or shared platform code was modified.
 
