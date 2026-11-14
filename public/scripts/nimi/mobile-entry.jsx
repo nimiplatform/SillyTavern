@@ -4,7 +4,7 @@ import { createMobileNimiAppSession } from '@nimiplatform/kit/auth/app/mobile';
 import { NimiAppSessionProvider, NimiAppAccessGate, NimiAccountControl, useNimiAppSession } from '@nimiplatform/kit/auth/app';
 import { NimiThemeProvider, TooltipProvider, Popover, PopoverTrigger, PopoverContent, Button } from '@nimiplatform/kit/ui';
 import { MobileWorkspaceState } from './mobile-state.js';
-import { saveAndroidFile, saveAndroidStream } from './mobile-save.js';
+import { saveAndroidFile, saveAndroidStream, savedFileMessage } from './mobile-save.js';
 
 const session = createMobileNimiAppSession(__NIMI_APP_MOBILE_CONFIG__);
 
@@ -68,7 +68,7 @@ function IdentityWorkspace({ identity }) {
         setSaved(`Saving ${name} to this device…`);
         try {
             const result = await (stream ? saveAndroidStream(blob, name, stream.mimeType, stream.size, signal) : saveAndroidFile(blob, name, signal));
-            if (!identity.signal.aborted) setSaved(result.canceled ? 'Saving was canceled. The PC original is retained.' : `Saved ${name} to the selected destination.`);
+            if (!identity.signal.aborted) setSaved(savedFileMessage(result));
             return result;
         } catch (error) { if (!identity.signal.aborted) setSaved(String(error.message || error)); throw error; }
     });

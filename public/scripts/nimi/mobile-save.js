@@ -24,10 +24,15 @@ export async function saveAndroidStream(body, name, mimeType, declaredSize, sign
         signal.throwIfAborted(); choosing = true;
         const saved = await files.saveExport({ id, size: offset });
         if (saved.bytesWritten !== offset) throw new Error('The destination did not receive the complete file.');
-        return { canceled: false, bytesWritten: saved.bytesWritten };
+        return { canceled: false, bytesWritten: saved.bytesWritten, destinationName: saved.destinationName };
     } catch (error) {
         if (!choosing) await files.abortExport({ id }).catch(() => {});
         if (error?.code === 'SILLYTAVERN_EXPORT_CANCELED') return { canceled: true };
         throw error;
     }
+}
+
+export function savedFileMessage(result) {
+    if (result.canceled) return 'Saving was canceled. The PC original is retained.';
+    return result.destinationName ? `Saved ${result.destinationName} to the selected destination.` : 'Saved to the selected destination.';
 }

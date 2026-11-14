@@ -2,6 +2,22 @@ Current local development consumes complete SDK **0.24.0-rc.2**, Kit **0.24.0-rc
 
 ## Local Android companion — 2026-11-14
 
+The current save-name repair candidate is
+`.nimi/local/android-candidates/sillytavern-1.19.7-integration-kit-rc4-save-name-20261115-045722-debug.apk`
+(**30,870,167 bytes**, SHA-256
+`f271a3483b927cc3100b6d8fc4138e777fc3e961a682368fbce52666658539ca`).
+It retains the same checked debug signer and all older candidates. A supported
+SAF rename or collision suffix exposed a result-label defect: the file was saved
+correctly, but the success notice used the proposed source name. After the
+destination is closed and its byte count verified, the plugin now queries that
+returned URI's `DISPLAY_NAME`; the optional actual name reaches the identity
+notice. Unavailable metadata yields a success notice without a filename, never
+the proposed name. Three focused transfer/result regressions cover renamed and
+unavailable metadata, scope end during Save, cancellation and short writes.
+Mobile/Capacitor build and Java tests/Android assembly passed. The new candidate's
+real renamed Save is **NOT-VERIFIED** pending the device slot; the 01:09 business
+acceptance below remains evidence for the unchanged workflow.
+
 This Android slice starts from the existing Nimi fork at `e8e9b6db3`, upstream [SillyTavern](https://github.com/SillyTavern/SillyTavern), with its AGPL-3.0 license, original UI and data formats retained. All earlier uncommitted Web adaptation and governance work remains. The complete `integration-20261114-android-http-rc.4` set is retained under `.nimi/local/packages/`; only Kit's override changes to rc.4, while its declaration remains the tool-supported `^0.24.0-rc.1`. SDK, App Tools and Windows native bytes remain the previous frozen versions. No source package or shared platform code was modified.
 
 Android runs the original full HTML/jQuery workspace inside a separate document for each official Kit Runtime scope. Its identity shell uses `createMobileNimiAppSession`. A captured public scoped client is passed once to that same-origin document; old documents cannot attach a new client. AI still uses the original SillyTavern renderer workflow and public SDK, while the PC Express process owns business accounts, characters, chats, world books, saved receipts and original files. There is no mobile server or generic SDK-method RPC proxy. Cross-frame typed input data is copied into the captured client's JavaScript realm only at the actual SDK input boundary; signals/callbacks remain untouched. Opaque receipt bytes retain their original array serialization and replay format.
@@ -12,7 +28,7 @@ The system file input stays under the identity lifetime. After the picker ends a
 
 Local identity: package `ai.nimi.apps.sillytavern.dev`, client `org.nimiplatform.sillytavern.android.dev`, origin `ai.nimi.apps.sillytavern.dev:/`, callback `ai.nimi.apps.sillytavern.dev:/oauth/callback`; debug signer SHA-256 `756e56a08527a94e830921233bc80f31121fd0fe57dccef1535e27e9eb0a6585`. It requires its own local Registry source and Home grants; Web approval is not Android approval. The source requests runtime.consume + integration.consume and the same six declared AI capabilities. min API 31 / compile API 37 / target API 36 and JDK 21 follow the current local Android cohort. Only the debug manifest admits the private callback and loopback cleartext coordination. The native bridge is main-frame-only; a WebView without that capability stops with an update instruction. Official Android distribution/App Links are not configured.
 
-Use `NIMI_DEV_REALM=local pnpm run sync:android`, then `android/gradlew.bat assembleDebug --no-daemon`; `pnpm run dev:mobile` is the explicit device launch command. The current candidate `.nimi/local/android-candidates/sillytavern-1.19.7-integration-kit-rc4-document-base-20261115-010951-debug.apk` is **30,870,156 bytes**, SHA-256 `186fc37acde119610ad2de6593c52b485c201300129b6f098009954ed142bbca`. Its signature was checked; the 22:42 and earlier candidates remain archived. After the latest Home source Runtime recovery, the original registration was selected again from the fresh list as `dev-project-gc3Nqx7CglDAhsQfP60kLdOk` and resumed through Desktop at 1476 / CDP 9476, with the old three-message October 28 chat and the two-message ST-6142 chat still readable. This is not a new registration or public release.
+Use `NIMI_DEV_REALM=local pnpm run sync:android`, then `android/gradlew.bat assembleDebug --no-daemon`; `pnpm run dev:mobile` is the explicit device launch command. The earlier fully exercised candidate `.nimi/local/android-candidates/sillytavern-1.19.7-integration-kit-rc4-document-base-20261115-010951-debug.apk` is **30,870,156 bytes**, SHA-256 `186fc37acde119610ad2de6593c52b485c201300129b6f098009954ed142bbca`. Its signature was checked; the 22:42 and earlier candidates remain archived. After the latest Home source Runtime recovery, the original registration was selected again from the fresh list as `dev-project-gc3Nqx7CglDAhsQfP60kLdOk` and resumed through Desktop at 1476 / CDP 9476, with the old three-message October 28 chat and the two-message ST-6142 chat still readable. This is not a new registration or public release.
 
 The first real Android attempt completed formal login, source confirmation and the existing v1 target's 17 grants, then stopped before reading old chats: `Integration input contains unsupported fields.` The envelope had exactly the supported keys, but the SDK's plain-object validation rejected its iframe prototype. The current candidate normalizes actual Integration/configuration/scenario data into the captured SDK realm; call-control envelopes preserve the original AbortSignal and callback references. A regression using the installed SDK reproduces the old rejection and verifies the new open/poll/inspect path, immutable scope, configuration input, Job submission and live cancellation. The v1 contract is unchanged. A later real Android recheck of the 22:42 candidate reused the existing permissions and read the original ST-6142 conversation and its answer; the envelope failure did not recur.
 
