@@ -252,7 +252,7 @@ async function validateGroup(group) {
  * @param {boolean} reload - Whether to reload the group chat after loading.
  * @returns {Promise<void>} A promise that resolves when the chat messages have been loaded.
  */
-export async function getGroupChat(groupId, reload = false) {
+export async function getGroupChat(groupId, reload = false, { existingOnly = false, chatId, signal } = {}) {
     const group = groups.find((x) => x.id === groupId);
     if (!group) {
         console.warn('Group not found', groupId);
@@ -260,13 +260,17 @@ export async function getGroupChat(groupId, reload = false) {
     }
 
     // Run validation before any loading
-    await validateGroup(group);
+    if (!existingOnly) await validateGroup(group);
     await unshallowGroupMembers(groupId);
-
-    const chat_id = group.chat_id;
+    signal?.throwIfAborted();
+    const chat_id = chatId ?? group.chat_id;
+    if (existingOnly && !group.chats?.includes(chat_id)) throw new Error('The previously selected group chat is no longer available.');
     const data = await loadGroupChat(chat_id);
+    signal?.throwIfAborted();
+    if (existingOnly && (!Array.isArray(data) || data.length === 0)) throw new Error('The previously selected group chat is no longer available.');
+    if (chatId !== undefined) group.chat_id = chatId;
     const metadata = data?.[0]?.chat_metadata ?? {};
-    const freshChat = !metadata.tainted && (!Array.isArray(data) || !data.length);
+    const freshChat = !existingOnly && !metadata.tainted && (!Array.isArray(data) || !data.length);
 
     // Remove chat file header if present
     if (Array.isArray(data) && data.length && Object.hasOwn(data[0], 'chat_metadata')) {
@@ -2015,7 +2019,7 @@ function updateFavButtonState(state) {
  * @param {string} groupId ID of the group to open
  * @returns {Promise<boolean>} Whether the group was opened
  */
-export async function openGroupById(groupId) {
+export async function openGroupById(groupId, { existingOnly = false, chatId, signal } = {}) {
     if (isChatSaving) {
         toastr.info(t`Please wait until the chat is saved before switching characters.`, t`Your chat is still saving...`);
         return false;
@@ -2029,7 +2033,7 @@ export async function openGroupById(groupId) {
     if (!is_send_press && !is_group_generating) {
         select_group_chats(groupId, false);
 
-        if (selected_group !== groupId) {
+        if (existingOnly || selected_group !== groupId) {
             groupChatQueueOrder = new Map();
             setCharacterId(undefined);
             setCharacterName('');
@@ -2039,7 +2043,7 @@ export async function openGroupById(groupId) {
             selected_group = groupId;
             setEditedMessageId(undefined);
             updateChatMetadata({}, true);
-            await getGroupChat(groupId);
+            await getGroupChat(groupId, false, { existingOnly, chatId, signal });
             return true;
         }
     }

@@ -27,8 +27,9 @@ function Workspace({ scope, state, saveFile }) {
                 ready: (descriptor, namespace, deliver) => {
                     if (!live()) throw new Error('The original document ended.');
                     state.bind({ target: descriptor.targetRef, namespace, view, signal: scope.signal, deliver });
-                    return state.snapshot(namespace);
+                    return { draft: state.snapshot(namespace), chat: state.chatSnapshot() };
                 },
+                selectedChat: value => { if (live()) state.selectChat(value, view); },
                 inputs: keys => { if (live()) state.inputs(keys, view); },
                 draft: value => { if (live()) state.draft(value, view); },
                 pick: intent => { if (live()) { try { state.choose(intent, view); } catch (cause) { setError(String(cause.message || cause)); } } },

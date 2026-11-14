@@ -1,6 +1,7 @@
 import { warn } from '../index.js';
 import { QuickReply } from './QuickReply.js';
 import { QuickReplySettings } from './QuickReplySettings.js';
+import { isMobileViewRestoring } from '../../../nimi/mobile-bridge.js';
 
 export class AutoExecuteHandler {
     /** @type {QuickReplySettings} */ settings;
@@ -14,7 +15,7 @@ export class AutoExecuteHandler {
 
 
     checkExecute() {
-        return this.settings.isEnabled && !this.preventAutoExecuteStack.slice(-1)[0];
+        return !isMobileViewRestoring() && this.settings.isEnabled && !this.preventAutoExecuteStack.slice(-1)[0];
     }
 
 

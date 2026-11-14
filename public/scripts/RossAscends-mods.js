@@ -1,4 +1,5 @@
 import { DOMPurify, Bowser } from '../lib.js';
+import { isMobileViewRestoring } from './nimi/mobile-bridge.js';
 
 import {
     characters,
@@ -694,7 +695,7 @@ export function initRossMods() {
     // initial status check
     checkStatusDebounced();
 
-    if (power_user.auto_load_chat) {
+    if (power_user.auto_load_chat && !isMobileViewRestoring()) {
         RA_autoloadchat();
     }
 

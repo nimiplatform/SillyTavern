@@ -5,6 +5,7 @@ export class MobileWorkspaceState {
         this.listeners = new Set(); this.revision = 0; this.drafts = new Map(); this.readyInputs = new Set();
         identitySignal.addEventListener('abort', () => {
             this.binding = undefined; this.resume = undefined; this.choosing = undefined; this.selection = undefined;
+            this.chatView = undefined; this.chatPartition = undefined;
             this.drafts.clear(); this.readyInputs.clear(); clearTimeout(this.timer); this.notify();
         }, { once: true });
     }
@@ -15,6 +16,9 @@ export class MobileWorkspaceState {
     clearSession() { this.resume = undefined; }
     bind(binding) {
         if (this.identitySignal.aborted || binding.signal.aborted) return;
+        const partition = JSON.stringify([binding.target, binding.namespace]);
+        if (this.chatPartition !== partition) this.chatView = undefined;
+        this.chatPartition = partition;
         this.binding = binding; this.readyInputs.clear();
         binding.signal.addEventListener('abort', () => {
             if (this.binding !== binding) return;
@@ -33,6 +37,11 @@ export class MobileWorkspaceState {
         this.drafts.set(this.binding.namespace, structuredClone(value));
     }
     snapshot(namespace) { return structuredClone(this.drafts.get(namespace)); }
+    chatSnapshot() { return structuredClone(this.chatView); }
+    selectChat(value, view) {
+        if (this.binding?.view !== view || this.binding.signal.aborted || this.identitySignal.aborted) return;
+        this.chatView = value === null ? null : structuredClone(value);
+    }
     choose(intent, view) {
         const binding = this.binding;
         if (!binding || binding.view !== view || binding.signal.aborted || this.identitySignal.aborted) throw new Error('Reconnect the original PC workspace before selecting a file.');

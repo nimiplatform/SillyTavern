@@ -792,6 +792,7 @@ async function firstLoadInit() {
     const { initNimiIntegration } = await import('./scripts/nimi/integration.js');
     initNimiIntegration();
     await eventSource.emit(event_types.APP_READY);
+    window.dispatchEvent(new Event('nimi-app-ready'));
 }
 
 async function fixViewport() {
@@ -874,9 +875,12 @@ export function resultCheckStatus() {
  * @param {number} id The ID of the character to switch to.
  * @param {object} [options] Options for the switch.
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the character edit menu if the character is already selected.
+ * @param {boolean} [options.existingOnly=false] Read a saved chat without creating greeting messages during view restoration.
+ * @param {string} [options.chatFileName] Exact existing chat to read instead of the character's last-chat preference.
+ * @param {AbortSignal} [options.signal] Lifetime of the restoring document.
  * @returns {Promise<void>} A promise that resolves when the character is switched.
  */
-export async function selectCharacterById(id, { switchMenu = true } = {}) {
+export async function selectCharacterById(id, { switchMenu = true, existingOnly = false, chatFileName, signal } = {}) {
     if (characters[id] === undefined) {
         return;
     }
@@ -890,7 +894,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         return;
     }
 
-    if (selected_group || String(this_chid) !== String(id)) {
+    if (existingOnly || selected_group || String(this_chid) !== String(id)) {
         //if clicked on a different character from what was currently selected
         if (!is_send_press) {
             setCharacterId(undefined);
@@ -902,7 +906,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
             selected_button = 'character_edit';
             setCharacterId(id);
             chat_metadata = {};
-            await getChat();
+            await getChat({ existingOnly, chatFileName, signal, switchMenu });
         }
     } else {
         //if clicked on character that was already selected
@@ -7680,9 +7684,11 @@ export async function unshallowCharacter(characterId) {
     await getOneCharacter(avatar);
 }
 
-export async function getChat() {
+export async function getChat({ existingOnly = false, chatFileName, signal, switchMenu = true } = {}) {
     try {
         await unshallowCharacter(this_chid);
+        signal?.throwIfAborted();
+        if (chatFileName !== undefined) characters[this_chid].chat = chatFileName;
 
         const response = await fetch('/api/chats/get', {
             method: 'POST',
@@ -7700,6 +7706,8 @@ export async function getChat() {
         }
 
         const data = await response.json();
+        signal?.throwIfAborted();
+        if (existingOnly && (!Array.isArray(data) || data.length === 0)) throw new Error('The previously selected chat is no longer available.');
         if (Array.isArray(data) && data.length > 0) {
             /** @type {ChatHeader} */
             const chatHeader = data.shift();
@@ -7714,7 +7722,7 @@ export async function getChat() {
         if (!chat_metadata.integrity) {
             chat_metadata.integrity = uuidv4();
         }
-        await getChatResult();
+        await getChatResult({ existingOnly, switchMenu });
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid] } });
 
         // Focus on the textarea if not already focused on a visible text input
@@ -7725,15 +7733,16 @@ export async function getChat() {
             $('#send_textarea').trigger('click').trigger('focus');
         });
     } catch (error) {
+        if (existingOnly) throw error;
         await getChatResult();
         console.log(error);
     }
 }
 
-async function getChatResult() {
+async function getChatResult({ existingOnly = false, switchMenu = true } = {}) {
     name2 = characters[this_chid].name;
     let freshChat = false;
-    if (chat.length === 0) {
+    if (chat.length === 0 && !existingOnly) {
         const message = getFirstMessage();
         if (message.mes) {
             chat.push(message);
@@ -7744,12 +7753,12 @@ async function getChatResult() {
     }
     await loadItemizedPrompts(getCurrentChatId());
     await printMessages();
-    select_selected_character(this_chid);
+    select_selected_character(this_chid, { switchMenu });
 
     await eventSource.emit(event_types.CHAT_CHANGED, (getCurrentChatId()));
     if (freshChat) await eventSource.emit(event_types.CHAT_CREATED);
 
-    if (chat.length === 1) {
+    if (chat.length === 1 && !existingOnly) {
         const chat_id = (chat.length - 1);
         await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, 'first_message');
         await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, 'first_message');

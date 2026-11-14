@@ -2,7 +2,26 @@ Current local development consumes complete SDK **0.24.0-rc.2**, Kit **0.24.0-rc
 
 ## Local Android companion — 2026-11-14
 
-The current save-name repair candidate is
+The current chat-return repair candidate is
+`.nimi/local/android-candidates/sillytavern-1.19.7-integration-kit-rc4-chat-return-20261115-051410-debug.apk`
+(**30,870,386 bytes**, SHA-256
+`2cf7a55048fb9215b67da493958374c99f6171e0b36e911fc2a57a2781a494e0`).
+It retains the same signer and older artifacts. Only the identity's verified
+consumer/business-account/PC partition retains the selected character avatar or
+group ID and saved chat filename. A new scope uses the original chat-reading
+owners in an existing-only mode: no last-chat setting update, missing-chat
+greeting creation, generation or resumed command. Missing/failed reads report
+failure; changing the account/PC or signing out clears the selection. Old scope
+callbacks cannot replace a new selection. Recent Chats remains an explicit
+selection, and the first launch keeps the original PC startup preference.
+During view restoration, startup/chat-change Quick Reply automation is suppressed;
+normal user actions resume after restoration. The original 441 unit tests and
+23 Web/mobile regressions, relevant ESLint, mobile/Capacitor build and Android
+assembly passed. This candidate's Save-return and reconnect are **NOT-VERIFIED**
+pending the device slot; prior filename, original business and AI evidence is
+retained below.
+
+The earlier save-name repair candidate is
 `.nimi/local/android-candidates/sillytavern-1.19.7-integration-kit-rc4-save-name-20261115-045722-debug.apk`
 (**30,870,167 bytes**, SHA-256
 `f271a3483b927cc3100b6d8fc4138e777fc3e961a682368fbce52666658539ca`).

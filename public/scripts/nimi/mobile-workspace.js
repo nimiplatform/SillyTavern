@@ -1,5 +1,6 @@
 import { bindSillyWebScope, openSillyWebData, installSillyWebData } from './web-runtime.js';
-import { bindMobileWorkspace } from './mobile-bridge.js';
+import { bindMobileWorkspace, setMobileViewRestoring } from './mobile-bridge.js';
+import { currentMobileChat, restoreMobileChat } from './mobile-chat.js';
 import { installMobileFiles } from './mobile-files.js';
 import { installMobileDownloads } from './mobile-downloads.js';
 
@@ -37,22 +38,36 @@ window.acceptSillyMobileScope = (scope, services) => {
             css.remove(); document.body.className = bodyClass; delete document.body.dataset.nimiBusinessLogin;
         }
         scope.signal.throwIfAborted();
+        let deliver;
+        const snapshot = services.ready(binding.descriptor, binding.namespace, (key, files) => {
+            scope.signal.throwIfAborted(); if (!deliver) throw new Error('The original file input is not ready.'); return deliver(key, files);
+        });
+        // Only a prior view of this verified account/PC resumes. A first launch
+        // retains SillyTavern's original startup preference and commands.
+        setMobileViewRestoring(snapshot.chat !== undefined);
+        document.body.inert = true;
         document.body.dataset.nimiWebReady = 'true';
-        const appReady = new Promise(resolve => window.addEventListener('nimi-ui-ready', resolve, { once: true }));
+        const appReady = new Promise(resolve => window.addEventListener('nimi-app-ready', resolve, { once: true }));
         await import('/scripts/i18n.js');
         const app = await import('/script.js');
         await appReady;
         const groups = await import('/scripts/group-chats.js');
         const context = () => JSON.stringify([groups.selected_group, app.characters[app.this_chid]?.avatar || null, app.getCurrentChatId()]);
-        let deliver;
-        const draft = services.ready(binding.descriptor, binding.namespace, (key, files) => {
-            scope.signal.throwIfAborted(); if (!deliver) throw new Error('The original file input is not ready.'); return deliver(key, files);
-        });
-        deliver = installMobileFiles({ signal: scope.signal, context, draft });
+        try {
+            await restoreMobileChat(snapshot.chat, app, groups, scope.signal);
+        } catch (error) {
+            if (!scope.signal.aborted) services.selectedChat(null);
+            throw error;
+        } finally { setMobileViewRestoring(false); }
+        const selected = () => { if (!scope.signal.aborted) services.selectedChat(currentMobileChat(app, groups)); };
+        app.eventSource.on(app.event_types.CHAT_CHANGED, selected); selected();
+        scope.signal.addEventListener('abort', () => app.eventSource.removeListener(app.event_types.CHAT_CHANGED, selected), { once: true });
+        deliver = installMobileFiles({ signal: scope.signal, context, draft: snapshot.draft });
         installMobileDownloads(scope.signal);
         const userCss = document.querySelector('link[href="/nimi-default-user.css"]');
         if (userCss) userCss.href = '/css/user.css?nimi-web=1';
         statusNode.remove();
+        document.body.inert = false;
     })().catch(error => {
         if (!scope.signal.aborted) { statusNode.textContent = String(error.message || error); services.failed(String(error.message || error)); }
     });

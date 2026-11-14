@@ -1,5 +1,8 @@
 let services;
 let scopeSignal;
+let restoringView = false;
+export const isMobileViewRestoring = () => restoringView || Boolean(scopeSignal?.aborted);
+export function setMobileViewRestoring(value) { restoringView = value; }
 export const isNimiMobile = () => typeof document !== 'undefined' && Boolean(document.getElementById('nimi-mobile-workspace'));
 export function bindMobileWorkspace(value, signal) {
     if (services) throw new Error('This SillyTavern document cannot be rebound.');

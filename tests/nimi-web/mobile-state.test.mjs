@@ -6,6 +6,28 @@ import { serializeNimi, restoreTurnItems } from '../../public/scripts/nimi/histo
 import { workspaceCacheNamespace } from '../../public/scripts/nimi/web-runtime.js';
 
 const intent = { key: 'chat-a:import', label: 'Import chat', accept: '.jsonl', multiple: false };
+test('only the same verified account and PC restores chat UI selection, with old callbacks fenced', () => {
+    const identity = new AbortController(), first = new AbortController(), next = new AbortController();
+    const state = new MobileWorkspaceState(identity.signal, () => {});
+    const bind = (target, namespace, view, signal = next.signal) => state.bind({ target, namespace, view, signal, deliver: () => {} });
+    bind('pc-a', 'consumer-account-a', 'old', first.signal);
+    assert.equal(state.chatSnapshot(), undefined);
+    state.selectChat({ kind: 'character', id: 'Assistant.png', file: 'saved-original' }, 'old');
+    first.abort(); bind('pc-a', 'consumer-account-a', 'new');
+    state.selectChat(null, 'old');
+    assert.equal(state.chatSnapshot().file, 'saved-original');
+    state.selectChat(null, 'new');
+    assert.equal(state.chatSnapshot(), null); // Explicit welcome/Recent Chats is retained too.
+    state.selectChat({ kind: 'character', id: 'Assistant.png', file: 'saved-original' }, 'new');
+    bind('pc-b', 'consumer-account-a', 'other-pc');
+    assert.equal(state.chatSnapshot(), undefined);
+    state.selectChat({ kind: 'character', id: 'Assistant.png', file: 'saved-other' }, 'other-pc');
+    bind('pc-b', 'consumer-account-b', 'other-account');
+    assert.equal(state.chatSnapshot(), undefined);
+    state.selectChat({ kind: 'character', id: 'Assistant.png', file: 'saved-account-b' }, 'other-account');
+    identity.abort(); state.selectChat({ file: 'late' }, 'other-account');
+    assert.equal(state.chatSnapshot(), undefined);
+});
 test('the same verified business namespace stays stable on reconnect and separates two PC targets', async () => {
     const verified = 'a'.repeat(64);
     const first = await workspaceCacheNamespace(verified, 'pc-a');
