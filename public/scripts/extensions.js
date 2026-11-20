@@ -431,7 +431,8 @@ async function callExtensionHook(name, hookName) {
         return;
     }
 
-    const url = `/scripts/extensions/${name}/${manifest.js}`;
+    const assetBase = !name.startsWith('third-party/') ? (document.body?.dataset?.nimiAssetBase || '') : '';
+    const url = `${assetBase}/scripts/extensions/${name}/${manifest.js}`;
     console.debug(`callExtensionHook: Calling hook "${hookName}" (function "${hookFunctionName}") for extension "${name}"`);
 
     try {
@@ -784,7 +785,8 @@ function addExtensionStyle(name, manifest) {
     }
 
     return new Promise((resolve, reject) => {
-        const url = `/scripts/extensions/${name}/${manifest.css}`;
+        const assetBase = !name.startsWith('third-party/') ? (document.body?.dataset?.nimiAssetBase || '') : '';
+        const url = `${assetBase}/scripts/extensions/${name}/${manifest.css}`;
         const id = sanitizeSelector(`${name}-css`);
 
         if ($(`link[id="${id}"]`).length === 0) {
@@ -816,7 +818,8 @@ function addExtensionScript(name, manifest) {
     }
 
     return new Promise((resolve, reject) => {
-        const url = `/scripts/extensions/${name}/${manifest.js}`;
+        const assetBase = !name.startsWith('third-party/') ? (document.body?.dataset?.nimiAssetBase || '') : '';
+        const url = `${assetBase}/scripts/extensions/${name}/${manifest.js}`;
         const id = sanitizeSelector(`${name}-js`);
         let ready = false;
 

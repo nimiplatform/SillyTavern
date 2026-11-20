@@ -13,9 +13,9 @@ Image generation, speech and retrieval need their corresponding configured capab
 
 ## From a browser
 
-When your App provider supplies a Web address, sign in through the official Nimi page and confirm the source and PC data access in Nimi Home. Keep SillyTavern open on the PC. The browser keeps the original conversation workflow and uses Nimi's configured resources on that PC; saved characters, chats and files remain in SillyTavern's original data directory.
+Browser access requires SillyTavern 1.19.8 or newer running on your PC (earlier Catalog release 1.19.7 does not provide the PC workspace integration). When hosted by Nimi at https://sillytavern.nimi.xyz/ or another admitted HTTPS address, sign in through the official Nimi page and confirm the Web source and SillyTavern PC data access in Nimi Home. Keep SillyTavern open on the PC. The browser keeps the original conversation workflow and uses Nimi's configured resources on that PC; saved characters, world books, chats and files remain in SillyTavern's original PC data directory (`%APPDATA%/SillyTavern-Nimi` on Windows, `~/Library/Application Support/SillyTavern-Nimi` on macOS).
 
-If SillyTavern's own account mode is enabled, complete its original business login as well. Nimi identity does not replace that account. Model choices remain in the Nimi connection panel. Provider-key exposure and machine/plugin installation controls are managed on the PC. An ended connection requires reloading and signing in with Nimi again; saved chats remain on the PC, while unsaved edits can be lost. Browser caches are separate from the original native profile.
+If SillyTavern's own account mode is enabled, complete its original business login as well. Nimi identity does not replace that account. Model choices remain in the Nimi connection panel. Provider-key exposure, machine/plugin installation controls and PC-installed third-party extension scripts remain on the PC. An ended connection requires reloading and signing in with Nimi again; saved chats remain on the PC, while unsaved edits can be lost. Browser caches are separate from the original native profile.
 
 ## Android local test build
 

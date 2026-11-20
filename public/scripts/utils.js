@@ -1722,6 +1722,14 @@ export function convertTextToBase64(text) {
  * @returns {Promise} - Resolves when the file has loaded, rejects if there's an error or invalid type.
  */
 export function loadFileToDocument(url, type) {
+    const assetBase = typeof document !== 'undefined' ? (document.body?.dataset?.nimiAssetBase || '') : '';
+    if (assetBase && (type === 'css' || type === 'js')) {
+        const parsed = new URL(url, location.origin);
+        if (parsed.origin === location.origin && !parsed.pathname.startsWith(assetBase + '/')
+            && !parsed.pathname.startsWith('/scripts/extensions/third-party/') && parsed.pathname !== '/css/user.css') {
+            url = assetBase + parsed.pathname + parsed.search;
+        }
+    }
     return new Promise((resolve, reject) => {
         let element;
 

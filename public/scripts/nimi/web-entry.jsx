@@ -3,8 +3,16 @@ import { createRoot } from 'react-dom/client';
 import { createWebNimiAppSession } from '@nimiplatform/kit/auth/app/web';
 import { NimiAppAccessGate, NimiAppSessionProvider, NimiAccountControl } from '@nimiplatform/kit/auth/app';
 import { NimiThemeProvider, TooltipProvider } from '@nimiplatform/kit/ui';
-import { bindSillyWebScope, openSillyWebData, installSillyWebData, hasSillyWebDataSession } from './web-runtime.js';
+import { bindSillyWebScope, openSillyWebData, installSillyWebData, hasSillyWebDataSession, applySillyWebUserCss } from './web-runtime.js';
 
+const updateDocumentHeight = () => {
+    document.documentElement.style.setProperty('--doc-height', `${window.innerHeight}px`);
+};
+window.addEventListener('resize', updateDocumentHeight);
+window.addEventListener('load', updateDocumentHeight);
+updateDocumentHeight();
+
+const assetBase = document.body.dataset.nimiAssetBase || '';
 const config = JSON.parse(document.getElementById('nimi-web-config').textContent);
 const callback = new URL(location.href);
 const returnKey = 'sillytavern.web.return-path';
@@ -24,14 +32,16 @@ mask();
 async function showBusinessLogin(binding) {
     originalNodes ??= [...document.body.childNodes].filter(node=>node!==container);
     for(const node of originalNodes)node.remove();
-    const response=await fetch('/nimi-login-template');
+    const response=await fetch('/nimi-login-template.html');
     if(!response.ok)throw new Error('The SillyTavern login page could not be loaded.');
     const parsed=new DOMParser().parseFromString(await response.text(),'text/html');
     parsed.querySelectorAll('script').forEach(node=>node.remove());
+    parsed.querySelectorAll('[onclick]').forEach(node=>node.removeAttribute('onclick'));
     loginNodes=[...parsed.body.childNodes];
     for(const node of loginNodes)document.body.insertBefore(node,container);
+    document.getElementById('recoverPassword')?.addEventListener('click',event=>event.preventDefault());
     document.body.className='login'; document.body.dataset.nimiBusinessLogin='true';
-    const css=document.createElement('link');css.rel='stylesheet';css.href='/css/login.css';css.id='nimi-login-css';document.head.append(css);
+    const css=document.createElement('link');css.rel='stylesheet';css.href=`${assetBase}/css/login.css`;css.id='nimi-login-css';document.head.append(css);
     document.body.dataset.nimiWebReady='login';container.classList.add('nimi-web-inline');
     window.dispatchEvent(new Event('nimi-business-login-required'));
     const confirmed = new Promise((resolve,reject)=>{
@@ -67,7 +77,7 @@ async function startOriginalApp(scope) {
     document.body.dataset.nimiWebReady='true';
     const configuration=document.getElementById('nimi-ai-config');
     if(configuration){configuration.before(container);container.classList.add('nimi-web-inline');}
-    const userCss=document.querySelector('link[href="/nimi-default-user.css"]');if(userCss)userCss.href='/css/user.css?nimi-web=1';
+    await applySillyWebUserCss();
 }
 function Workspace({scope}) {
     const [error,setError]=useState('');

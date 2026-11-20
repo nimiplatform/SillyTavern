@@ -1,2 +1,7 @@
 public/scripts/nimi/platform.bundle.js
+public/scripts/nimi/web-entry.bundle.js
 public/lib.bundle.js
+dist-web/
+dist-mobile/
+dist-electron/
+dist-electron-package/

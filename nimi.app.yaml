@@ -1,6 +1,7 @@
 app_id: org.nimiplatform.sillytavern
+public_slug: sillytavern
 display_name: SillyTavern
-version: 1.19.7
+version: 1.19.8
 profile: standalone
 manifest_role: submitted-input
 app_access:

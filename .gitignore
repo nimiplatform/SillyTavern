@@ -70,6 +70,8 @@ test-results/
 
 # Local Web source and generated Web carrier assets
 .env.web.local
+dist-web/
+nimi-web-*.zip
 public/scripts/nimi/web-entry.bundle.js
 public/scripts/nimi/web-platform.bundle.js
 
