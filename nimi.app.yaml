@@ -35,6 +35,93 @@ metadata:
   icon: public/img/apple-icon-512x512.png
   release_notes: NIMI_RELEASE_NOTES.md
   author: SillyTavern contributors
+  homepage_url: https://github.com/nimiplatform/SillyTavern
+  support_url: https://github.com/nimiplatform/SillyTavern/issues
+  storefront:
+    category: companions-worlds
+    default_locale: en
+    locales:
+      en:
+        tags:
+          - Character Chat
+          - World Books
+          - Persona
+          - Prompt Presets
+          - Local Data
+        highlights:
+          - title: Character Cards & Personas
+            description: Create or import character cards, switch reusable user Personas, and edit, continue, or swipe alternative replies during conversation.
+          - title: World Books & Prompt Control
+            description: Attach keyword-triggered lorebooks, author notes, and sampling presets to keep long-running fictional worlds consistent.
+          - title: Nimi Local & Cloud AI Resources
+            description: Select local models on your PC or Cloud models configured in Nimi, with optional speech, image, retrieval, and tool capabilities.
+          - title: Local-First PC Workspace
+            description: Characters, chats, world books, backups, and attachments stay in SillyTavern's local OS data directory with full export control.
+      zh:
+        display_name: SillyTavern
+        summary: 结合 Nimi AI 的角色对话工作台，支持角色卡、用户人设（Persona）、世界书设定、提示词预设与本地多模态互动。
+        introduction: NIMI_APP.zh.md
+        tags:
+          - 角色对话
+          - 世界书
+          - 用户人设
+          - 提示词预设
+          - 本地存档
+        highlights:
+          - title: 角色卡与用户人设管理
+            description: 支持新建与导入角色卡、切换多套 Persona 用户人设，并在对话中随时编辑、续写或左右切换候选回复。
+          - title: 世界书与精细提示词控制
+            description: 通过关键词触发的世界书条目、作者注释与采样参数预设，在长篇多轮剧情中稳定保持世界观与角色设定。
+          - title: 统一选用 Nimi 本地与云端模型
+            description: 在 Nimi 连接面板直接切换本机或云端模型，按需配合已配置的语音合成、图像生成、检索与工具能力。
+          - title: 本地优先的数据归属
+            description: 角色卡、聊天记录、世界书、备份与附件均保存在本机操作系统目录中，独立于 Nimi 账号并支持随时导出。
+    media:
+      cover:
+        path: assets/storefront/cover-en.webp
+        locales:
+          zh: assets/storefront/cover-zh.webp
+      gallery:
+        - id: character-chat
+          kind: image
+          path: assets/storefront/chat-en.webp
+          locales:
+            zh: assets/storefront/chat-zh.webp
+          caption:
+            en: Immersive character conversation with custom backgrounds, message editing, branching, and alternative reply swiping
+            zh: 沉浸式角色对话：支持场景背景、消息编辑、对话分支与多条候选回复切换
+        - id: nimi-connection
+          kind: image
+          path: assets/storefront/nimi-connection-en.webp
+          locales:
+            zh: assets/storefront/nimi-connection-zh.webp
+          caption:
+            en: Nimi AI connection panel for choosing local or Cloud models across text, embeddings, image, and speech capabilities
+            zh: Nimi AI 连接面板：统一选用本机或云端模型，配置文本、向量检索、图像与语音能力
+        - id: world-info
+          kind: image
+          path: assets/storefront/world-info-en.webp
+          locales:
+            zh: assets/storefront/world-info-zh.webp
+          caption:
+            en: World Info lorebook editor with keyword triggers, insertion order, and long-context background entries
+            zh: 世界书编辑器：管理关键词触发条目、插入顺序与长上下文背景设定
+        - id: character-editor
+          kind: image
+          path: assets/storefront/character-en.webp
+          locales:
+            zh: assets/storefront/character-zh.webp
+          caption:
+            en: Character card editor alongside live conversation for authoring profiles, greetings, tags, and lorebook links
+            zh: 角色卡编辑面板：在对话旁直接编辑角色设定、开场白、标签与关联世界书
+        - id: persona-management
+          kind: image
+          path: assets/storefront/persona-en.webp
+          locales:
+            zh: assets/storefront/persona-zh.webp
+          caption:
+            en: Persona Management for creating user profiles and binding them to specific characters or chats
+            zh: 用户设定管理：创建多套 Persona 人设并绑定到特定角色或对话
 local_development:
   mobile:
     command: pnpm run dev:android

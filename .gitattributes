@@ -10,3 +10,9 @@ AGENTS.md text eol=lf
 .nimi/methodology/authority-authoring.yaml text eol=lf
 .github/workflows/nimi-app-release.yml text eol=lf
 .github/workflows/nimi-web-release.yml text eol=lf
+
+# Storefront and release presentation text must stay byte-identical across Windows and macOS CI targets.
+nimi.app.yaml text eol=lf
+NIMI_APP.md text eol=lf
+NIMI_APP.*.md text eol=lf
+NIMI_RELEASE_NOTES.md text eol=lf

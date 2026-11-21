@@ -1,6 +1,6 @@
-# 1.19.8 — Upstream 1.19.1 sync, PC workspace provider and hosted Web candidate
+# 1.19.8 — Upstream 1.19.1 sync, PC workspace provider and bilingual storefront
 
-Syncs upstream SillyTavern release 1.19.1 (`82b64a45c`), including message style-block closing-tag escaping, CharX and BYAF character asset folder validation, and 404 checks for unknown user handles on delete and backup endpoints. Upgrades to public npm Nimi SDK `0.24.0-rc.10`, Kit/native `0.24.0-rc.16` and App Tools `0.16.0-rc.10` with no local tarball overrides. Adds `integration.provide` (`org.nimiplatform.sillytavern.data.v1`) on the PC App and a hosted static Web release candidate (`sillytavern`). Web clients require this PC version (1.19.8 or newer) to access the PC workspace; earlier Catalog 1.19.7 does not provide the workspace integration.
+Syncs upstream SillyTavern release 1.19.1 (`82b64a45c`), including message style-block closing-tag escaping, CharX and BYAF character asset folder validation, and 404 checks for unknown user handles on delete and backup endpoints. Upgrades to public npm Nimi SDK `0.24.0-rc.10`, Kit/native `0.24.0-rc.16` and App Tools `0.16.0-rc.12` with no local tarball overrides. Adds `integration.provide` (`org.nimiplatform.sillytavern.data.v1`) on the PC App, bilingual storefront copy and screenshots (`en` / `zh`), and hosted static Web release preparation (`sillytavern`; public hosted Web release is managed separately). Future admitted Web clients require PC version 1.19.8 or newer; earlier Catalog 1.19.7 does not provide the workspace integration.
 
 # 1.19.7 — Windows installed server startup
 

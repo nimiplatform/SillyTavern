@@ -1,34 +1,33 @@
 # SillyTavern on Nimi
 
-Create character conversations using character cards, your Persona and world books. Keep and edit chats, explore alternative replies and use configured media capabilities alongside conversation.
+Create and organize character conversations using character cards, your Persona, world books, prompt presets and configured Nimi AI capabilities. Edit, continue, branch and swipe alternative replies while keeping your character library and chat archives on your PC.
 
 ## Start a conversation
 
-1. Open SillyTavern from Nimi Home and keep Nimi running.
-2. Choose the Nimi AI resources needed for the conversation.
-3. Create or import a character card, select your Persona and start chatting. Add world-book context when the story needs it.
-4. Use the available chat controls to edit, continue, stop or explore another reply. Export important characters and conversations through the App's normal controls.
+1. On a Windows x64 or Apple silicon macOS computer, open SillyTavern from Nimi Home and keep Nimi running.
+2. Open the **Nimi** connection panel and choose the Nimi AI resources for your session: a local model running on this PC or a Cloud model you configured in Nimi.
+3. Create or import a character card, pick your Persona, and start chatting. Attach a World Info lorebook when the story needs persistent background entries.
+4. Use the chat controls to edit, continue, stop, branch, or swipe alternative replies. Export important character cards, world books, and chats through SillyTavern's built-in export controls.
 
-Image generation, speech and retrieval need their corresponding configured capabilities. Model output can contradict a character or world description; review it before treating it as established story content.
+Image generation, speech synthesis/transcription, and vector retrieval require their corresponding capabilities to be configured in Nimi. Model output can contradict a character card or world book; review generated text before treating it as established story canon.
 
-## From a browser
+## Browser and mobile companion status
 
-Browser access requires SillyTavern 1.19.8 or newer running on your PC (earlier Catalog release 1.19.7 does not provide the PC workspace integration). When hosted by Nimi at https://sillytavern.nimi.xyz/ or another admitted HTTPS address, sign in through the official Nimi page and confirm the Web source and SillyTavern PC data access in Nimi Home. Keep SillyTavern open on the PC. The browser keeps the original conversation workflow and uses Nimi's configured resources on that PC; saved characters, world books, chats and files remain in SillyTavern's original PC data directory (`%APPDATA%/SillyTavern-Nimi` on Windows, `~/Library/Application Support/SillyTavern-Nimi` on macOS).
+SillyTavern 1.19.8 adds PC workspace integration (`org.nimiplatform.sillytavern.data.v1`) so admitted remote clients can connect to a running PC App (earlier Catalog release 1.19.7 does not provide this integration). **Public hosted Web and Android releases are not yet published.**
 
-If SillyTavern's own account mode is enabled, complete its original business login as well. Nimi identity does not replace that account. Model choices remain in the Nimi connection panel. Provider-key exposure, machine/plugin installation controls and PC-installed third-party extension scripts remain on the PC. An ended connection requires reloading and signing in with Nimi again; saved chats remain on the PC, while unsaved edits can be lost. Browser caches are separate from the original native profile.
+When an admitted HTTPS Web source or local Android test build connects to your PC:
 
-## Android local test build
+- Sign in through the official Nimi login page, confirm the client source and SillyTavern PC data access in Nimi Home, and keep SillyTavern running on your PC.
+- Saved characters, world books, chats, and attachments remain in SillyTavern's PC data directory; browser caches stay separate from the native profile.
+- If SillyTavern's own account mode is enabled, complete its business login as well — Nimi identity does not replace it. Provider-key controls, machine/plugin installation, and PC-installed third-party extension scripts remain PC-only.
+- If the Runtime connection ends (including when opening the Android system file picker), reconnect to the same PC and account and explicitly continue any pending upload; saved chats remain on the PC while unsaved edits can be lost.
 
-The Android test build keeps the original character/chat interface. It connects through official Nimi sign-in, then needs its own source and PC-data approval in Home. Keep SillyTavern running on the PC; Nimi identity does not replace SillyTavern's own business login when that mode is enabled.
+## Data, audience and limitations
 
-Opening the Android file picker may end the current Runtime connection. Your selected files stay with the current identity. Reconnect the original PC/account, reopen the intended upload action if needed, then explicitly Continue. Nothing is automatically uploaded or replayed. Save important edits before leaving the App: only supported current form drafts are retained across a fresh document.
+- **Local storage:** Character cards, Personas, chats, world books, settings, attachments, backups, and retrieval indexes are stored in SillyTavern's local OS data directory (`%APPDATA%/SillyTavern-Nimi` on Windows; `~/Library/Application Support/SillyTavern-Nimi` on macOS), independent of Nimi accounts.
+- **External requests:** Requests sent through a Cloud model configuration include the relevant conversation and supplied context. Optional tools that search or fetch web pages also contact those external services.
+- **Intended audience:** This App is intended for adults. Output depends on the character cards, world books, and models you choose. Keep private information out of shared character cards and exported conversations.
 
-Exports use the system Save destination, including local Downloads. The device needs space for a temporary copy and the saved file. A failed save keeps the original on the PC. The local Android test build has been exercised in an emulator for existing chats, character JSON import, a local model conversation, plain-text Save and reconnect/readback. Other devices, networks, import formats and media workflows retain their separate test limits; this is not a public Android release.
+## Attribution and help
 
-## Data and audience
-
-Characters, conversations and attachments use SillyTavern's local App data. Requests sent through a Cloud configuration include the relevant conversation and supplied context. Tools that search or fetch websites also access those external services.
-
-This App is intended for adults. Content depends on the cards, world books and models you choose. Keep private information out of shared character cards and exported conversations.
-
-For help, contact the App provider with the affected feature and error message, excluding personal chats and credentials.
+Adapted from upstream [SillyTavern](https://github.com/SillyTavern/SillyTavern) and distributed under AGPL-3.0. For help or bug reports, open an issue at [GitHub Issues](https://github.com/nimiplatform/SillyTavern/issues) with the affected feature and error message, excluding personal chats and credentials.
