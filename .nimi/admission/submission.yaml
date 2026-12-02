@@ -4,7 +4,7 @@ version: 1.19.8
 profile: standalone
 npm_package_name: sillytavern
 cargo_package_name: sillytavern-shell
-tauri_identifier: ai.nimi.apps.org.nimiplatform.sillytavern
+native_bundle_identifier: ai.nimi.apps.org.nimiplatform.sillytavern
 package_author: SillyTavern contributors
 submission_role: developer-submitted-input
 capability_contract_refs:

@@ -2,6 +2,10 @@ packages:
   - .
   - tests
 overrides:
+  "@nimiplatform/kit": file:/Users/snwozy/nimi-realm/nimi/.nimi/local/pc-wave-tarballs/nimiplatform-kit-0.24.0-rc.31.tgz
+  "@nimiplatform/sdk": file:/Users/snwozy/nimi-realm/nimi/.nimi/local/pc-wave-tarballs/nimiplatform-sdk-0.24.0-rc.19.tgz
+  "@nimiplatform/app-tools": file:/Users/snwozy/nimi-realm/nimi/.nimi/local/pc-wave-tarballs/nimiplatform-app-tools-0.16.0-rc.36.tgz
+  "@nimiplatform/kit-protected-local-darwin-arm64": file:/Users/snwozy/nimi-realm/nimi/.nimi/local/pc-wave-tarballs/nimiplatform-kit-protected-local-darwin-arm64-0.24.0-rc.31.tgz
   "node-fetch>whatwg-url": "^14.0.0"
   "vectra>openai": "^4.17.0"
 patchedDependencies:
