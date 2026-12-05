@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createWebNimiAppSession } from '@nimiplatform/kit/auth/app/web';
-import { NimiAppAccessGate, NimiAppSessionProvider, NimiAccountControl } from '@nimiplatform/kit/auth/app';
+import { NimiAppAccessGate, NimiAppSessionProvider } from '@nimiplatform/kit/auth/app';
+import { AppModelConfigSurface } from '@nimiplatform/kit/features/model-config';
 import { NimiThemeProvider, TooltipProvider } from '@nimiplatform/kit/ui';
-import { bindSillyWebScope, openSillyWebData, installSillyWebData, hasSillyWebDataSession, applySillyWebUserCss } from './web-runtime.js';
+import { bindSillyWebScope, openSillyWebData, installSillyWebData, applySillyWebUserCss } from './web-runtime.js';
 
 const updateDocumentHeight = () => {
     document.documentElement.style.setProperty('--doc-height', `${window.innerHeight}px`);
@@ -16,10 +18,16 @@ const assetBase = document.body.dataset.nimiAssetBase || '';
 const config = JSON.parse(document.getElementById('nimi-web-config').textContent);
 const callback = new URL(location.href);
 const returnKey = 'sillytavern.web.return-path';
-if(!callback.searchParams.has('code')) sessionStorage.setItem(returnKey,callback.pathname+callback.search);
+const isCallback = url => ['code', 'state', 'error'].some(key => url.searchParams.has(key));
+if (!isCallback(callback))  sessionStorage.setItem(returnKey,callback.pathname+callback.search);
 const session = createWebNimiAppSession(config);
+const language = (localStorage.getItem('language') || navigator.language).startsWith('zh') ? 'zh' : 'en';
+const copy = (en, zh) => language === 'zh' ? zh : en;
+document.body.dataset.nimiWebSession = 'true';
 const container = document.createElement('div');
-container.id = 'nimi-web-access'; container.dataset.nimiScheme = 'dark'; container.dataset.nimiAccent = 'nimi-accent';
+container.id = 'nimi-web-access'; container.dataset.nimiAccent = 'nimi-accent';
+const dark = matchMedia('(prefers-color-scheme: dark)');
+
 document.body.append(container);
 let boot;
 let originalStarted = false;
@@ -27,7 +35,7 @@ let intendedBodyClass = document.body.className;
 let loginNodes = [];
 let originalNodes;
 function mask() { document.body.dataset.nimiWebReady = 'false'; document.body.append(container); container.classList.remove('nimi-web-inline'); }
-function AccountControl() { return <div className="nimi-web-account"><NimiAccountControl language="en"/></div>; }
+
 mask();
 async function showBusinessLogin(binding) {
     originalNodes ??= [...document.body.childNodes].filter(node=>node!==container);
@@ -56,10 +64,9 @@ async function showBusinessLogin(binding) {
     document.body.className=intendedBodyClass;delete document.body.dataset.nimiBusinessLogin;
     mask();
 }
-async function startOriginalApp(scope) {
-    bindSillyWebScope(scope);
+async function startOriginalApp() {
     const saved=sessionStorage.getItem(returnKey);
-    if(saved){const url=new URL(saved,location.origin);if(url.origin===location.origin&&['/','/login'].includes(url.pathname))history.replaceState(null,'',url.pathname+url.search);sessionStorage.removeItem(returnKey);}
+    if(saved){const url=new URL(saved,location.origin);if(!isCallback(url)&&url.origin===location.origin&&['/','/login'].includes(url.pathname))history.replaceState(null,'',url.pathname+url.search);sessionStorage.removeItem(returnKey);}
     const binding=await openSillyWebData();
     await installSillyWebData(binding);
     const status=await binding.inspect();
@@ -75,32 +82,84 @@ async function startOriginalApp(scope) {
     await import('/script.js');
     await appReady;
     document.body.dataset.nimiWebReady='true';
-    const configuration=document.getElementById('nimi-ai-config');
-    if(configuration){configuration.before(container);container.classList.add('nimi-web-inline');}
+    container.classList.add('nimi-web-inline');
     await applySillyWebUserCss();
 }
-function Workspace({scope}) {
-    const [error,setError]=useState('');
-    const [started,setStarted]=useState(false);
-    const [attempt,setAttempt]=useState(0);
-    const [businessLogin,setBusinessLogin]=useState(false);
-    useEffect(()=>{const show=()=>setBusinessLogin(true);window.addEventListener('nimi-business-login-required',show);return()=>window.removeEventListener('nimi-business-login-required',show);},[]);
-    useEffect(()=>{
-        let active=true;
-        boot ??= startOriginalApp(scope);
-        void boot.then(()=>{if(active)setStarted(true);},failure=>{if(active){console.error(failure instanceof Error ? failure.stack : String(failure));setBusinessLogin(false);mask();setError(String(failure.message||failure));}});
-        return()=>{active=false;};
-    },[scope,attempt]);
-    if(started||businessLogin)return <AccountControl/>;
-    return <section className="nimi-web-card"><h1>SillyTavern</h1><p>Connect to the original characters, chats and files on your PC.</p><p>Keep SillyTavern open in Nimi Home and allow this Web source to use SillyTavern PC data in Integrations.</p>
-        {error?<><p role="alert">{error}</p><button onClick={()=>{if(hasSillyWebDataSession()){location.reload();return;}boot=undefined;setError('');setAttempt(n=>n+1);}}>{hasSillyWebDataSession()?'Reload to reconnect':'Try again'}</button></>:<p role="status">Opening your PC workspace…</p>}<AccountControl/></section>;
+function Workspace({ view }) {
+    const [error, setError] = useState('');
+    const [started, setStarted] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const [businessLogin, setBusinessLogin] = useState(false);
+    const { scope } = view;
+    useEffect(() => {
+        const show = () => setBusinessLogin(true);
+        const leaveBusinessIdentity = () => { void session.account.signOut(); };
+        window.addEventListener('nimi-web-ended', leaveBusinessIdentity);
+        window.addEventListener('nimi-business-login-required', show);
+        return () => {
+            window.removeEventListener('nimi-web-ended', leaveBusinessIdentity);
+            window.removeEventListener('nimi-business-login-required', show);
+            mask();
+            // SillyTavern owns document-wide listeners and account-specific stores.
+            // Discard the document when the signed-in identity leaves the gate.
+            if (boot) {
+                bindSillyWebScope(null);
+                for (const node of document.body.children) {
+                    if (node !== container) node.setAttribute('inert', '');
+                }
+                const reload = () => {
+                    if (session.getSnapshot().busy === 'sign-out') return;
+                    unsubscribe();
+                    location.replace(location.pathname);
+                };
+                const unsubscribe = session.subscribe(reload);
+                queueMicrotask(reload);
+            }
+        };
+    }, [view.viewKey]);
+    useEffect(() => {
+        bindSillyWebScope(scope);
+        document.body.dataset.nimiDisconnected = String(!scope);
+        const send = document.getElementById('send_but');
+        if (send) send.inert = !scope;
+        if (!scope) return;
+        let active = true;
+        boot ??= startOriginalApp();
+        void boot.then(() => {
+            if (active) { setStarted(true); setError(''); }
+        }, failure => {
+            boot = undefined;
+            if (active && !scope.signal.aborted) setError(failure.message);
+        });
+        return () => { active = false; };
+    }, [scope, attempt]);
+    if (started) {
+        const panel = document.getElementById('nimi-ai-config');
+        return scope && panel ? createPortal(<div onMouseDown={event => event.stopPropagation()} onTouchStart={event => event.stopPropagation()}>
+            <AppModelConfigSurface scope={scope} appId={config.appId} language={language}
+                capabilityContracts={['text.generate','text.embed','image.generate','audio.synthesize','audio.transcribe','text.decide']}/>
+        </div>, panel) : null;
+    }
+    if (businessLogin) return null;
+    return <section className="nimi-web-card"><h1>SillyTavern</h1>
+        <p>{copy('Open SillyTavern on your PC and allow this Web app to use the character library in Home’s Integrations settings.', '请在电脑上打开 SillyTavern，并在 Nimi Home 的集成设置中允许此网页应用访问角色库。')}</p>
+        {error ? <><p role="alert">{error}</p><button disabled={!scope} onClick={() => setAttempt(n => n + 1)}>{copy('Open character library','打开角色库')}</button></>
+            : <p role="status">{copy('Opening your character library…', '正在打开角色库…')}</p>}</section>;
 }
-function App(){
-    const [ended,setEnded]=useState(false);
-    useEffect(()=>{const stop=()=>{mask();setEnded(true);};window.addEventListener('nimi-web-ended',stop);return()=>window.removeEventListener('nimi-web-ended',stop);},[]);
-    return <NimiThemeProvider accentPack="nimi-accent"><TooltipProvider><NimiAppSessionProvider session={session}>
-        {ended?<section className="nimi-web-card"><h1>Connection ended</h1><p>This document cannot switch to another account or Runtime scope. Saved characters and chats remain on your PC; unsaved edits will be lost when reloading.</p><button onClick={()=>location.reload()}>Reload SillyTavern</button><AccountControl/></section>
-            :<NimiAppAccessGate title="SillyTavern" language="en">{scope=><Workspace key={scope.viewKey} scope={scope}/>}</NimiAppAccessGate>}
+function App() {
+    const [scheme, setScheme] = useState(dark.matches ? 'dark' : 'light');
+    useEffect(() => {
+        container.dataset.nimiScheme = scheme;
+        const change = event => setScheme(event.matches ? 'dark' : 'light');
+        dark.addEventListener('change', change);
+        return () => dark.removeEventListener('change', change);
+    }, [scheme]);
+    return <NimiThemeProvider scheme={scheme} accentPack="nimi-accent"><TooltipProvider><NimiAppSessionProvider session={session}>
+        <NimiAppAccessGate title="SillyTavern" language={language} retainWebView webApp={{
+            iconUrl: '/img/apple-icon-512x512.png',
+            description: copy('Chat with characters from your PC library using your Nimi models.', '连接电脑上的角色库，使用 Nimi 模型与角色交谈。'),
+            introductionUrl: '/apps/sillytavern',
+        }}>{view => <Workspace key={view.viewKey} view={view}/>}</NimiAppAccessGate>
     </NimiAppSessionProvider></TooltipProvider></NimiThemeProvider>;
 }
 createRoot(container).render(<App/>);

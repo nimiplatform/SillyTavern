@@ -18,7 +18,7 @@ test('mobile Integration envelopes cross into the captured SDK realm without cha
         errorCode: '', consumerDisplayName: '', targetDisplayName: '', accountLabel: '', createdAt: null, updatedAt: null,
     } });
     const integration = createNimiLocalAppIntegrationClient({
-        listCatalog: async () => ({ targets: [{ targetRef, integrationId: 'org.nimiplatform.sillytavern.data.v1',
+        listCatalog: async () => ({ targets: [{ targetRef, integrationId: 'org.nimiplatform.sillytavern.data.v2',
             displayName: 'Test workspace', accountLabel: '', kind: 'app', available: true,
             operations: sillyOperations, skill: '', permittedOperations: sillyOperations.map(row => row.name) }] }),
         invoke: async input => {

@@ -38,7 +38,8 @@ for (const [prefix, files] of Object.entries(routers)) for (const filename of fi
         const route = argument.text;
         if (prefix === 'secrets' && !['/read','/settings'].includes(route)) return;
         if (prefix === 'extensions' && !['/list','/discover','/version','/manifest'].includes(route)) return;
-        const effect = method === 'get' || readActions.has(route.slice(1)) ? 'read' : 'write';
+        const countsPromptTokens = prefix === 'tokenizers' && method === 'post' && route === '/openai/count';
+        const effect = method === 'get' || readActions.has(route.slice(1)) || countsPromptTokens ? 'read' : 'write';
         routes.push({ method:method.toUpperCase(), template:`/api/${prefix}${route === '/' ? '' : route}`, operation:`${domainFor(prefix)}.${effect}` });
       }
     }

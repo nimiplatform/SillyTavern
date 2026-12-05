@@ -89,8 +89,14 @@ export class SillyTavernDataProvider {
         if (operation === 'workspace.open') {
             if (this.sessions.size >= 64) throw new Error('Close unused SillyTavern Web sessions.');
             const id = randomUUID();
-            this.sessions.set(id, { owner: consumer, consumer, cookies: new Map(), lastActivity: Date.now() });
-            return { id, routes: sillyRoutes };
+            const session = { owner: consumer, consumer, cookies: new Map(), lastActivity: Date.now(), requestProof: randomUUID() };
+            const response = await this.fetch(session, '/csrf-token');
+            if (!response.ok) throw new Error('The PC could not prepare the SillyTavern session.');
+            const { token } = await response.json();
+            if (typeof token !== 'string' || !token) throw new Error('The PC session did not return a CSRF token.');
+            session.csrfToken = token;
+            this.sessions.set(id, session);
+            return { id, routes: sillyRoutes, requestProof: session.requestProof };
         }
         const session = this.owned(this.sessions, input.sessionId, consumer);
         session.lastActivity = Date.now();
@@ -131,6 +137,7 @@ export class SillyTavernDataProvider {
         if (upload && (!upload.finished || upload.inUse)) throw new Error('Finish a new upload first.');
         const headers = {};
         for (const [name, value] of Object.entries(input.headers)) { if (!sillyRequestHeaders.has(name) || typeof value !== 'string' || /[\r\n]/.test(value)) throw new Error('Unsupported SillyTavern header.');headers[name] = value; }
+        if (headers['x-csrf-token'] === session.requestProof) headers['x-csrf-token'] = session.csrfToken;
         const inline = input.bodyBase64 === undefined ? undefined : Buffer.from(input.bodyBase64, 'base64');
         if (inline && (inline.length > SILLY_CHUNK_BYTES || inline.toString('base64') !== input.bodyBase64)) throw new Error('Invalid inline body.');
         if (upload)upload.inUse = true;

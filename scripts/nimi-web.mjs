@@ -1,22 +1,18 @@
 import fs from 'node:fs/promises';
-import { readFileSync, existsSync } from 'node:fs';
-import https from 'node:https';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import express from 'express';
 import { build } from 'esbuild';
 import { parse } from 'yaml';
-import { readWebDevelopment, webOriginGuard, isWebCoordinationPath, nimiWebViteConfig } from '@nimiplatform/app-tools/web';
+import { createNimiLocalWebDevServer, nimiWebViteConfig } from '@nimiplatform/app-tools/web';
 import { packHostedWeb } from '@nimiplatform/app-tools/web/release';
 import { buildHostedWebStaticDir } from './nimi-web-bundle.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const mode = process.argv[2];
 if (!['dev', 'build', 'release'].includes(mode)) throw new Error('Expected dev, build or release.');
-if (mode !== 'release' && existsSync(path.join(root, '.env.web.local'))) {
-    process.loadEnvFile(path.join(root, '.env.web.local'));
-}
-
 await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(root, 'scripts/nimi-build-renderer.mjs')], { cwd: root, stdio: 'inherit', windowsHide: true });
     child.once('error', reject);
@@ -34,7 +30,7 @@ await build({
 });
 
 if (mode === 'release') {
-    const hosted = nimiWebViteConfig({ root, env: process.env, serve: false, release: true });
+    const hosted = nimiWebViteConfig({ root, env: process.env, serve: false, release: true, credentialMode: 'same-origin-cookie' });
     const config = JSON.parse(hosted.define.__NIMI_APP_WEB_CONFIG__);
     let bundleInfo;
     hosted.plugins[0].generateBundle.call({
@@ -55,30 +51,30 @@ if (mode === 'release') {
     }
 } else {
     const manifest = parse(readFileSync(path.join(root, 'nimi.app.yaml'), 'utf8'));
-    const realmFlag = process.argv.indexOf('--realm');
-    const source = readWebDevelopment(manifest, {
-        realm: realmFlag < 0 ? undefined : process.argv[realmFlag + 1],
-    });
+    const siteDir = path.join(root, mode === 'build' ? '.nimi/local/web-build' : '.nimi/local/web-dev-site');
+    const local = mode === 'dev' ? await createNimiLocalWebDevServer({ root, publicDir: siteDir }) : undefined;
+    const config = local?.config ?? JSON.parse(nimiWebViteConfig({
+        root, env: process.env, serve: false, release: true, credentialMode: 'same-origin-cookie',
+    }).define.__NIMI_APP_WEB_CONFIG__);
     const devBundleInfo = {
         format: 'nimi.web-bundle/v1',
         app_id: manifest.app_id,
         slug: manifest.public_slug || 'sillytavern',
         version: manifest.version,
-        client_id: source.config.clientId,
-        origin: source.site.origin,
-        redirect_uri: source.config.redirectUri,
-        official_web_url: source.config.officialWebBaseUrl,
-        realm_environment_id: source.config.realmEnvironmentId,
+        client_id: config.clientId,
+        origin: new URL(config.redirectUri).origin,
+        redirect_uri: config.redirectUri,
+        official_web_url: config.officialWebBaseUrl,
+        realm_environment_id: config.realmEnvironmentId,
         entry: 'index.html',
         app_access: manifest.app_access,
         capability_contract_refs: manifest.capability_contract_refs ?? [],
     };
-    const siteDir = path.join(root, mode === 'build' ? '.nimi/local/web-build' : '.nimi/local/web-dev-site');
     await buildHostedWebStaticDir({
         root,
         outDir: siteDir,
         releaseVersion: manifest.version,
-        config: source.config,
+        config,
         bundleInfo: devBundleInfo,
     });
     if (mode === 'build') {
@@ -87,41 +83,7 @@ if (mode === 'release') {
         const indexHtml = await fs.readFile(path.join(siteDir, 'index.html'), 'utf8');
         const app = express();
         app.disable('x-powered-by');
-        app.use(webOriginGuard(source.site));
-        app.use(async (req, res, next) => {
-            if (!isWebCoordinationPath(req.method, req.originalUrl)) return next();
-            const origin = req.headers.origin;
-            if (origin && origin !== source.site.origin) return res.status(403).end();
-            const headers = {};
-            for (const name of ['accept', 'authorization', 'content-type', 'origin']) {
-                if (typeof req.headers[name] === 'string') headers[name] = req.headers[name];
-            }
-            try {
-                const response = await fetch(new URL(req.originalUrl, source.realm), {
-                    method: req.method,
-                    headers,
-                    redirect: 'manual',
-                    body: req.method === 'POST' ? req : undefined,
-                    duplex: 'half',
-                });
-                if (response.status >= 300 && response.status < 400) {
-                    await response.body?.cancel();
-                    return res.status(502).end('Unexpected coordination redirect.');
-                }
-                res.status(response.status);
-                res.setHeader('Cache-Control', 'no-store');
-                for (const name of ['content-type', 'retry-after']) {
-                    const value = response.headers.get(name);
-                    if (value) res.setHeader(name, value);
-                }
-                if (response.body) {
-                    for await (const chunk of response.body) res.write(chunk);
-                }
-                res.end();
-            } catch {
-                res.status(502).end('Nimi coordination is unavailable.');
-            }
-        });
+        app.use(local.middleware);
         app.use((req, res, next) => {
             if (req.path === '/nimi-web-bundle.json') return res.status(404).end();
             if (/^\/(?:api\/|csrf-token$|version$|thumbnail$|css\/user\.css$|backgrounds\/|characters\/|User%20Avatars\/|assets\/|user\/(?:images|files)\/|scripts\/extensions\/third-party\/)/.test(req.path)) {
@@ -134,17 +96,12 @@ if (mode === 'release') {
             res.type('html').send(indexHtml);
         });
         app.use(express.static(siteDir, { dotfiles: 'deny', index: false }));
-        const server = https.createServer({ key: readFileSync(required('NIMI_WEB_TLS_KEY')), cert: readFileSync(required('NIMI_WEB_TLS_CERT')) }, app);
+        const server = http.createServer(app);
         await new Promise((resolve, reject) => {
             server.once('error', reject);
-            server.listen(Number(source.site.port), '127.0.0.1', resolve);
+            server.listen(local.port, local.host, resolve);
         });
-        console.log(`SillyTavern Web: ${source.site.origin}`);
+        console.log('SillyTavern Web:', new URL(config.redirectUri).origin);
         for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close(() => process.exit(0)));
     }
-}
-
-function required(key) {
-    if (!process.env[key]) throw new Error(`Set ${key} to the existing trusted certificate file.`);
-    return path.resolve(root, process.env[key]);
 }

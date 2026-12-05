@@ -11,16 +11,13 @@ Create and organize character conversations using character cards, your Persona,
 
 Image generation, speech synthesis/transcription, and vector retrieval require their corresponding capabilities to be configured in Nimi. Model output can contradict a character card or world book; review generated text before treating it as established story canon.
 
-## Browser and mobile companion status
+## Continue in a browser
 
-SillyTavern 1.19.8 adds PC workspace integration (`org.nimiplatform.sillytavern.data.v1`) so admitted remote clients can connect to a running PC App (earlier Catalog release 1.19.7 does not provide this integration). **Public hosted Web and Android releases are not yet published.**
+Keep SillyTavern open on your PC. In the Web app, sign in with Nimi. In Home’s Integrations settings, allow the SillyTavern Web app to use the PC library. If the library uses SillyTavern accounts, sign in to that account as well.
 
-When an admitted HTTPS Web source or local Android test build connects to your PC:
+Open the connection panel and select a text model, or apply the models already selected on your PC. Pick a character to open a chat. Edits you save in the browser appear in the same PC library. During a brief disconnect you can keep typing your draft. Reconnect before sending it. Signing out closes the workspace, so save anything you want to keep first.
 
-- Sign in through the official Nimi login page, confirm the client source and SillyTavern PC data access in Nimi Home, and keep SillyTavern running on your PC.
-- Saved characters, world books, chats, and attachments remain in SillyTavern's PC data directory; browser caches stay separate from the native profile.
-- If SillyTavern's own account mode is enabled, complete its business login as well — Nimi identity does not replace it. Provider-key controls, machine/plugin installation, and PC-installed third-party extension scripts remain PC-only.
-- If the Runtime connection ends (including when opening the Android system file picker), reconnect to the same PC and account and explicitly continue any pending upload; saved chats remain on the PC while unsaved edits can be lost.
+Android clients also depend on the running PC library. After reconnecting to the same PC and account, continue a pending file upload explicitly.
 
 ## Data, audience and limitations
 

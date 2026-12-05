@@ -47,22 +47,32 @@ export function initNimiIntegration() {
         const config = document.createElement('div'); config.id = 'nimi-ai-config'; config.dataset.nimiScheme = 'dark'; config.dataset.nimiAccent = 'nimi-accent';
         const content = document.createElement('div'); content.className = 'scrollableInner';
         panel.append(content);
+        const web = document.body.dataset.nimiWebSession === 'true';
+        const zh = document.documentElement.lang.startsWith('zh');
+        if (web) {
+            description.textContent = zh ? '选择角色聊天使用的模型。角色设定与提示词仍在 SillyTavern 中编辑。' : 'Choose a model for character chats. Edit characters and prompts in SillyTavern.';
+            retry.textContent = zh ? '刷新模型状态' : 'Refresh model status';
+            main.hidden = source.hidden = true;
+        }
         content.append(heading, description, main, source, status, retry, config);
         window.dispatchEvent(new Event('nimi-ui-ready'));
         mountNimiMediaControls(content);
         mountNimiIntegrationTools(content);
         async function refresh() {
-            status.textContent = 'Checking Nimi access and AI configuration…';
+            status.textContent = zh ? '正在检查模型设置…' : 'Checking model settings…';
             try {
                 await refreshNimiConfig();
                 const selection = getNimiSelection();
                 const ready = selection?.state === 'ready';
-                status.textContent = ready ? getNimiModelLabel() : selection?.reasons?.join(', ') || 'Choose a text resource below to chat.';
+                status.textContent = ready ? getNimiModelLabel() : selection?.reasons?.join(', ') || (zh ? '请选择文本生成模型后开始聊天。' : 'Choose a text model to start chatting.');
                 setOnlineStatus(ready ? getNimiModelLabel() : 'no_connection');
             } catch (error) { status.textContent = `${error.message}. Restore access in Nimi, then refresh.`; setOnlineStatus('no_connection'); }
         }
         retry.addEventListener('click', refresh);
-        mountNimiConfiguration(config, async changed => { if (changed) { resetNimiReplay(chat); await saveChatConditional(); } await refresh(); });
+        if (document.body.dataset.nimiWebSession === 'true') {
+            document.getElementById('API-status-top')?.addEventListener('click', refresh);
+            window.addEventListener('nimi-web-scope-changed', refresh);
+        } else mountNimiConfiguration(config, async changed => { if (changed) { resetNimiReplay(chat); await saveChatConditional(); } await refresh(); });
         window.addEventListener('focus', refresh);
         void refresh();
     }

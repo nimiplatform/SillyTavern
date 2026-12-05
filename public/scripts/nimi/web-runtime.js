@@ -20,12 +20,17 @@ export function isSillyWorkspacePath(pathname) {
     return !SILLY_COORDINATION_RE.test(pathname) && SILLY_WORKSPACE_PATH_RE.test(pathname);
 }
 export function bindSillyWebScope(value) {
-    if (scope && scope !== value) throw new Error('Reload SillyTavern for a new Nimi scope.');
+    if (scope && value && scope !== value && (!scope.viewKey || scope.viewKey !== value.viewKey)) {
+        throw new Error('Reload SillyTavern for a new Nimi account.');
+    }
     scope = value;
-    value.signal.addEventListener('abort', () => window.dispatchEvent(new Event('nimi-web-ended')), { once: true });
+    if (value) value.signal.addEventListener('abort', () => {
+        if (scope === value) window.dispatchEvent(new Event('nimi-web-scope-changed'));
+    }, { once: true });
+    window.dispatchEvent(new Event('nimi-web-scope-changed'));
 }
 export function getSillyWebScope() {
-    if (!scope || scope.signal.aborted || ended) throw new Error('The original Nimi connection ended. Reload SillyTavern to continue.');
+    if (!scope || scope.signal.aborted || ended) throw new Error('The Nimi connection ended. Reconnect to continue.');
     return scope;
 }
 export function webCacheName(name) {
@@ -56,6 +61,12 @@ const encode = bytes => {
 };
 const decode = value => Uint8Array.from(atob(value), char => char.charCodeAt(0));
 
+export function getSillyWebSession() {
+    getSillyWebScope();
+    if (!dataBinding) throw new Error('Open the PC workspace first.');
+    return dataBinding;
+}
+
 export async function openSillyWebData(resume) {
     if (dataBinding) return dataBinding;
     const captured = getSillyWebScope();
@@ -64,8 +75,7 @@ export async function openSillyWebData(resume) {
     const target = targets[0].targetRef;
     if (resume && resume.targetRef !== target) throw new Error('Reconnect the original PC, or explicitly open a new PC workspace.');
     async function call(operation, input = {}) {
-        getSillyWebScope();
-        captured.signal.throwIfAborted();
+        const captured = getSillyWebScope();
         let result = await captured.client.integration.invoke(toSdkInput({ targetRef: target, operation, inputJson: JSON.stringify(input) }));
         while (result.status === 'accepted') {
             await pause(captured.signal);
@@ -90,29 +100,41 @@ export async function openSillyWebData(resume) {
         }
         throw new Error('This action is configured on the PC.');
     }
+    const endBusinessIdentity = () => {
+        ended = true;
+        const reason = 'The SillyTavern business account changed. Sign in again to open its library.';
+        window.dispatchEvent(new CustomEvent('nimi-web-ended', { detail: reason }));
+        throw new Error(reason);
+    };
     const inspect = async () => {
         const status = await invoke('workspace.inspect');
+        if (status.ready && status.loginRequired && namespace) endBusinessIdentity();
         if (status.ready && !status.loginRequired) {
             if (!/^[a-f0-9]{64}$/.test(status.namespace)) throw new Error('Invalid SillyTavern account partition.');
             const partition = await workspaceCacheNamespace(status.namespace, target);
-            if (namespace && namespace !== partition) throw new Error('The SillyTavern business account changed. Reconnect before continuing.');
+            if (namespace && namespace !== partition) endBusinessIdentity();
             namespace = partition;
         }
         return status;
     };
-    dataBinding = { invoke, route, inspect, scope: captured, descriptor: { targetRef: target, id: sessionId, routes: opened.routes }, get namespace() { return namespace; } };
+    dataBinding = { invoke, route, inspect, requestProof: opened.requestProof, get scope() { return getSillyWebScope(); }, descriptor: { targetRef: target, id: sessionId, routes: opened.routes }, get namespace() { return namespace; } };
     const keepalive = setInterval(() => {
-        if (captured.signal.aborted || ended) return;
+        const current = scope;
+        if (!current || current.signal.aborted || ended) return;
         void inspect().then(status => {
             if (!status.ready || (namespace && status.loginRequired)) throw new Error('The PC business account is no longer available.');
         }).catch(error => {
-            if (captured.signal.aborted || ended) return;
+            if (current.signal.aborted || current !== scope || ended) return;
+            // The retained Web view keeps its local draft across temporary provider or transport failures.
+            if (document.body?.dataset.nimiWebSession === 'true') return;
             ended = true;
             clearInterval(keepalive);
             window.dispatchEvent(new CustomEvent('nimi-web-ended', { detail: String(error.message || error) }));
         });
     }, 30000);
-    captured.signal.addEventListener('abort', () => clearInterval(keepalive), { once: true });
+    if (document.getElementById('nimi-mobile-workspace')) {
+        captured.signal.addEventListener('abort', () => clearInterval(keepalive), { once: true });
+    }
     window.addEventListener('pagehide', () => clearInterval(keepalive), { once: true });
     return dataBinding;
 }

@@ -48,6 +48,15 @@ async function fixture(t, options = {}) {
     return {provider,open,request,read,saved,root};
 }
 
+test('read access counts prompt tokens without opening preference or statistics writes', () => {
+    const count = selectSillyRoute('preferences.read', 'POST /api/tokenizers/openai/count', [], 'model=gpt-4o');
+    assert.equal(count.path, '/api/tokenizers/openai/count?model=gpt-4o');
+    for (const id of ['POST /api/settings/save', 'POST /api/stats/update']) {
+        assert.throws(() => selectSillyRoute('preferences.read', id, [], ''), /PC-only/);
+        assert.equal(selectSillyRoute('preferences.write', id, [], '').id, id);
+    }
+});
+
 test('the closed data surface retains original routes and excludes secret exposure and arbitrary URL selection',()=>{
     assert.ok(sillyRoutes.some(route=>route.id==='POST /api/characters/import'));
     assert.ok(sillyRoutes.some(route=>route.id==='POST /api/worldinfo/get'));
@@ -69,6 +78,18 @@ test('real cookie-session and CSRF validation remain on the PC and credentials a
     const login=await h.read('caller-a',a,await h.request('caller-a',a,'POST /api/users/login',{'x-csrf-token':token,'content-type':'application/json'},{bodyBase64:Buffer.from(JSON.stringify({handle:'signed-in-user',password:'synthetic-login-only'})).toString('base64')}));
     assert.equal(login.status,200);assert.equal(login.headers['set-cookie'],undefined);assert.deepEqual(await readdir(h.root),[]);
     assert.notEqual((await h.provider.dispatch('caller-a','workspace.inspect',{sessionId:a})).namespace,(await h.provider.dispatch('caller-b','workspace.inspect',{sessionId:b})).namespace);
+});
+
+test('a workspace proof permits only its own session and keeps the PC CSRF token private',async t=>{
+    const h=await fixture(t);
+    const first=await h.provider.dispatch('first','workspace.open',{});
+    const other=await h.provider.dispatch('other','workspace.open',{});
+    const read=async (who,session,proof) => h.read(who,session.id,await h.request(who,session.id,'POST /api/chats/save',
+        {'x-csrf-token':proof,'content-type':'application/json'},{bodyBase64:Buffer.from('{}').toString('base64')}));
+    assert.equal((await read('other',other,first.requestProof)).status,403);
+    const csrf=await h.read('first',first.id,await h.request('first',first.id,'GET /csrf-token'));
+    assert.notEqual(first.requestProof,JSON.parse(csrf.bytes).token);
+    assert.equal((await read('first',first,first.requestProof)).status,200);
 });
 
 test('ordered uploads and backpressured responses preserve large original bytes without resubmitting writes',async t=>{

@@ -859,10 +859,16 @@ async function openAdminPanel() {
  * @returns {Promise<void>}
  */
 async function logout() {
-    await fetch('/api/users/logout', {
+    const response = await fetch('/api/users/logout', {
         method: 'POST',
         headers: getRequestHeaders({ omitContentType: true }),
     });
+
+    if (document.body.dataset.nimiWebSession === 'true') {
+        if (response.ok) window.dispatchEvent(new Event('nimi-web-ended'));
+        else toastr.error(document.documentElement.lang.startsWith('zh') ? '电脑上的 SillyTavern 账号尚未退出。' : 'The PC could not sign out of the current SillyTavern account.');
+        return;
+    }
 
     // On an explicit logout stop auto login
     // to allow user to change username even

@@ -1,6 +1,6 @@
 import { webCacheName } from './nimi/web-runtime.js';
 import { localforage } from '../lib.js';
-import { characters, event_types, eventSource, main_api, nai_settings, online_status, this_chid } from '../script.js';
+import { characters, event_types, eventSource, getRequestHeaders, main_api, nai_settings, online_status, this_chid } from '../script.js';
 import { power_user, registerDebugFunction } from './power-user.js';
 import { chat_completion_sources, model_list, oai_settings } from './openai.js';
 import { groups, selected_group } from './group-chats.js';
@@ -868,14 +868,19 @@ export async function countTokensOpenAIAsync(messages, full = false) {
         if (typeof cachedCount === 'number') {
             token_count += cachedCount;
         } else {
-            const data = await jQuery.ajax({
-                async: true,
-                type: 'POST', //
-                url: tokenizerEndpoint,
-                data: JSON.stringify([message]),
-                dataType: 'json',
-                contentType: 'application/json',
-            });
+            let data;
+            if (document.body.dataset.nimiWebSession === 'true') {
+                const response = await fetch(tokenizerEndpoint, {
+                    method: 'POST', headers: getRequestHeaders(), body: JSON.stringify([message]),
+                });
+                if (!response.ok) throw new Error('The PC could not count tokens for this conversation.');
+                data = await response.json();
+            } else {
+                data = await jQuery.ajax({
+                    type: 'POST', url: tokenizerEndpoint, data: JSON.stringify([message]),
+                    dataType: 'json', contentType: 'application/json',
+                });
+            }
 
             token_count += Number(data.token_count);
             cacheObject[cacheKey] = Number(data.token_count);

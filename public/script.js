@@ -676,6 +676,11 @@ $.ajaxPrefilter((options, originalOptions, xhr) => {
  */
 export async function pingServer() {
     try {
+        if (document.body.dataset.nimiWebSession === 'true') {
+            const { getSillyWebSession } = await import('./scripts/nimi/web-runtime.js');
+            const state = await getSillyWebSession().inspect();
+            return state.ready && !state.loginRequired;
+        }
         const result = await fetch('api/ping', {
             method: 'POST',
             headers: getRequestHeaders({ omitContentType: true }),
@@ -695,9 +700,15 @@ export async function pingServer() {
 //MARK: firstLoadInit
 async function firstLoadInit() {
     try {
-        const tokenResponse = await fetch('/csrf-token');
-        const tokenData = await tokenResponse.json();
-        token = tokenData.token;
+        if (document.body.dataset.nimiWebSession === 'true') {
+            const { getSillyWebSession } = await import('./scripts/nimi/web-runtime.js');
+            token = getSillyWebSession().requestProof;
+            if (!token) throw new Error('Update SillyTavern on your PC before connecting this web app.');
+        } else {
+            const tokenResponse = await fetch('/csrf-token');
+            const tokenData = await tokenResponse.json();
+            token = tokenData.token;
+        }
     } catch {
         toastr.error(t`Couldn't get CSRF token. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
         throw new Error('Initialization failed');
@@ -4325,6 +4336,8 @@ function removeLastMessage() {
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
 export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, onNimiResult = null } = {}, dryRun = false) {
+    if (document.body.dataset.nimiDisconnected === 'true') return;
+
     console.log('Generate entered');
     setGenerationProgress(0);
     generation_started = new Date();

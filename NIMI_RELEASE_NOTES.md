@@ -1,3 +1,7 @@
+# 1.19.9-nimi.2 — Local rehearsal candidate
+
+The PC, Web and Android clients use the v2 workspace integration. Install matching clients and select the required permissions in Nimi Home. Prompt token counting uses preference read access. Saving preferences and updating statistics still require write access. Existing PC character cards and chat archives retain their storage location.
+
 # 1.19.8 — Upstream 1.19.1 sync, PC workspace provider and bilingual storefront
 
 Syncs upstream SillyTavern release 1.19.1 (`82b64a45c`), including message style-block closing-tag escaping, CharX and BYAF character asset folder validation, and 404 checks for unknown user handles on delete and backup endpoints. Upgrades to public npm Nimi SDK `0.24.0-rc.10`, Kit/native `0.24.0-rc.16` and App Tools `0.16.0-rc.12` with no local tarball overrides. Adds `integration.provide` (`org.nimiplatform.sillytavern.data.v1`) on the PC App, bilingual storefront copy and screenshots (`en` / `zh`), and hosted static Web release preparation (`sillytavern`; public hosted Web release is managed separately). Future admitted Web clients require PC version 1.19.8 or newer; earlier Catalog 1.19.7 does not provide the workspace integration.
