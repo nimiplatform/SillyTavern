@@ -50,15 +50,28 @@ function parseLoopbackTargetOrigin(targetOrigin) {
   return parsed;
 }
 
+function hasTraversalSegment(pathname) {
+  return pathname.split('/').some((seg) => seg === '.' || seg === '..');
+}
+
 function isSafeTunnelPathname(pathname) {
   if (!pathname || !pathname.startsWith('/')) return false;
   const lower = pathname.toLowerCase();
-  if (lower.includes('..') || lower.includes('%2e') || lower.includes('%2f') || pathname.includes('//') || pathname.includes('\\')) {
+  if (
+    lower.includes('%2e')
+    || lower.includes('%2f')
+    || lower.includes('%5c')
+    || pathname.includes('//')
+    || pathname.includes('\\')
+    || hasTraversalSegment(pathname)
+  ) {
     return false;
   }
   try {
     const decoded = decodeURIComponent(pathname);
-    if (decoded.includes('..') || decoded.includes('\\')) return false;
+    if (decoded.includes('//') || decoded.includes('\\') || decoded.includes('\0') || hasTraversalSegment(decoded)) {
+      return false;
+    }
   } catch {
     return false;
   }

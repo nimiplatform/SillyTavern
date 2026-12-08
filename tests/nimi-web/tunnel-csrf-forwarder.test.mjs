@@ -10,12 +10,14 @@ import { createSillyTavernTunnelCsrfForwarder } from '../../src/electron/tunnel-
 
 function localHttpRequest(urlString, { method = 'GET', headers = {}, body } = {}) {
     const target = new URL(urlString);
+    const originPrefix = /^https?:\/\/[^/?#]+/u.exec(urlString)?.[0];
+    const requestPath = originPrefix ? (urlString.slice(originPrefix.length) || '/') : `${target.pathname}${target.search}`;
     return new Promise((resolve, reject) => {
         const req = http.request({
             hostname: target.hostname,
             port: Number(target.port),
             method,
-            path: `${target.pathname}${target.search}`,
+            path: requestPath,
             headers,
         }, (res) => {
             const chunks = [];
@@ -89,6 +91,10 @@ async function createUpstreamFixture(t) {
 
     app.get('/api/users/me', (req, res) => {
         res.json({ handle: req.session.handle || 'default-user' });
+    });
+
+    app.get('/characters/:file', (req, res) => {
+        res.json({ file: req.params.file });
     });
 
     app.use((req, res, next) => {
@@ -271,7 +277,9 @@ test('Host CSRF forwarder and tunnel allowlist reject SSRF, OS git, admin, secre
         ['POST', '/api/content/importUUID'],
         ['POST', '/api/assets/download'],
         ['GET', '/api/system/info'],
+        ['GET', '/characters/./config.yaml'],
         ['GET', '/characters/../config.yaml'],
+        ['GET', '/characters/..'],
         ['GET', '/characters/%2e%2e/config.yaml'],
     ];
 
@@ -297,6 +305,11 @@ test('Host CSRF forwarder and tunnel allowlist reject SSRF, OS git, admin, secre
     }
 
     assert.deepEqual(seenPaths, [], 'upstream SillyTavern server must never receive rejected tunnel routes');
+
+    // Legitimate filenames containing consecutive dots must remain allowed.
+    const doubleDotRes = await localHttpRequest(`${forwarder.origin}/characters/Portrait..v2.png`);
+    assert.equal(doubleDotRes.status, 200);
+    assert.deepEqual(await doubleDotRes.json(), { file: 'Portrait..v2.png' });
 });
 
 test('Host CSRF forwarder rejects mismatched Host, browser/auth headers, and WebSocket upgrade attempts', async (t) => {
