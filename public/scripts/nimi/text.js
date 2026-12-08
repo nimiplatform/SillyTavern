@@ -43,7 +43,10 @@ function stResult(result, receipt) {
 }
 async function executeCandidate(request, operation) {
     operation.guard();
-    const response = await getNimiClient().ai.scenario.execute(toSdkInput(toScenarioInput(request)), toSdkOptions({ signal: operation.signal, timeoutMs: 120000 }));
+    const response = await getNimiClient().ai.scenario.execute(
+        toSdkInput(toScenarioInput(request)),
+        toSdkOptions({ signal: operation.signal, timeoutMs: 120000, selection: { slotId: 'main' } }),
+    );
     operation.guard();
     if (response.output.type !== 'text-generate') throw new Error('Unexpected Nimi text result.');
     return commonResult(response.output, response.traceId);
@@ -129,7 +132,7 @@ export async function sendNimiText(type, data, signal) {
                         let text = '';
                         let done;
                         let traceId;
-                        const stream = await getNimiClient().ai.text.streamTurn(toSdkInput(localInput));
+                        const stream = await getNimiClient().ai.text.streamTurn(toSdkInput({ ...localInput, selection: { slotId: 'main' } }));
                         const abort = () => { void stream.cancel().catch(() => {}); };
                         operation.signal.addEventListener('abort', abort, { once: true });
                         try {

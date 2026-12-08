@@ -15,7 +15,7 @@ export async function nimiVectorArguments(inputs, purpose = 'retrieval-document'
     try {
         const selection = await requireNimiCapability('text.embed');
         operation.guard();
-        const identity = getNimiResourceIdentity(selection) + getNimiSnapshot().revision;
+        const identity = getNimiResourceIdentity(selection) + (getNimiSnapshot('text.embed')?.revision || '');
         if (inputs.length === 0 && currentSpace?.identity === identity) {
             const result = { spaceId: currentSpace.spaceId, dimension: currentSpace.dimension };
             Object.defineProperty(result, 'operation', { value: operation });
@@ -24,7 +24,10 @@ export async function nimiVectorArguments(inputs, purpose = 'retrieval-document'
         // List/delete require an actually Runtime-issued space before any model
         // output exists. This small embedding establishes that identity once.
         const texts = inputs.length ? inputs : ['SillyTavern retrieval index'];
-        const response = await getNimiClient().ai.scenario.execute(toSdkInput({ type: 'text-embed', inputs: texts, purpose }), toSdkOptions({ signal: operation.signal }));
+        const response = await getNimiClient().ai.scenario.execute(
+            toSdkInput({ type: 'text-embed', inputs: texts, purpose }),
+            toSdkOptions({ signal: operation.signal, selection: { slotId: 'embed' } }),
+        );
         operation.guard();
         const batch = validateEmbeddingBatch(response.output, texts);
         if (inputs.length && currentSpace?.identity === identity && currentSpace.spaceId !== batch.spaceId) {

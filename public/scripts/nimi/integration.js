@@ -44,7 +44,7 @@ export function initNimiIntegration() {
         const source = document.createElement('select'); source.id = 'chat_completion_source'; source.append(new Option('Nimi', 'nimi')); source.disabled = true;
         const status = document.createElement('p'); status.id = 'nimi-ai-status'; status.className = 'online_status_text'; status.setAttribute('role', 'status');
         const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'menu_button'; retry.textContent = 'Refresh Nimi access';
-        const config = document.createElement('div'); config.id = 'nimi-ai-config'; config.dataset.nimiScheme = 'dark'; config.dataset.nimiAccent = 'nimi-accent';
+        const config = document.createElement('div'); config.id = 'nimi-ai-config'; config.dataset.nimiScheme = 'dark';
         const content = document.createElement('div'); content.className = 'scrollableInner';
         panel.append(content);
         const web = document.body.dataset.nimiWebSession === 'true';
@@ -69,10 +69,14 @@ export function initNimiIntegration() {
             } catch (error) { status.textContent = `${error.message}. Restore access in Nimi, then refresh.`; setOnlineStatus('no_connection'); }
         }
         retry.addEventListener('click', refresh);
+        mountNimiConfiguration(config, async changed => {
+            if (changed) { resetNimiReplay(chat); await saveChatConditional(); }
+            await refresh();
+        });
         if (document.body.dataset.nimiWebSession === 'true') {
             document.getElementById('API-status-top')?.addEventListener('click', refresh);
             window.addEventListener('nimi-web-scope-changed', refresh);
-        } else mountNimiConfiguration(config, async changed => { if (changed) { resetNimiReplay(chat); await saveChatConditional(); } await refresh(); });
+        }
         window.addEventListener('focus', refresh);
         void refresh();
     }

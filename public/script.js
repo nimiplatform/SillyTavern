@@ -676,11 +676,6 @@ $.ajaxPrefilter((options, originalOptions, xhr) => {
  */
 export async function pingServer() {
     try {
-        if (document.body.dataset.nimiWebSession === 'true') {
-            const { getSillyWebSession } = await import('./scripts/nimi/web-runtime.js');
-            const state = await getSillyWebSession().inspect();
-            return state.ready && !state.loginRequired;
-        }
         const result = await fetch('api/ping', {
             method: 'POST',
             headers: getRequestHeaders({ omitContentType: true }),
@@ -700,15 +695,9 @@ export async function pingServer() {
 //MARK: firstLoadInit
 async function firstLoadInit() {
     try {
-        if (document.body.dataset.nimiWebSession === 'true') {
-            const { getSillyWebSession } = await import('./scripts/nimi/web-runtime.js');
-            token = getSillyWebSession().requestProof;
-            if (!token) throw new Error('Update SillyTavern on your PC before connecting this web app.');
-        } else {
-            const tokenResponse = await fetch('/csrf-token');
-            const tokenData = await tokenResponse.json();
-            token = tokenData.token;
-        }
+        const tokenResponse = await fetch('/csrf-token');
+        const tokenData = await tokenResponse.json();
+        token = tokenData.token;
     } catch {
         toastr.error(t`Couldn't get CSRF token. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
         throw new Error('Initialization failed');

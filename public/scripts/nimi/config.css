@@ -1,8 +1,20 @@
-@import "@nimiplatform/kit/ui/styles.css";
-@import "@nimiplatform/kit/ui/themes/dark.css";
-@import "@nimiplatform/kit/ui/themes/nimi-accent.css";
 @import "tailwindcss";
-@source "../../../node_modules/@nimiplatform/kit/dist/**/*.{js,mjs}";
 
-#nimi-ai-config { min-height: 420px; text-align: left; }
-#nimi-ai-status { white-space: normal; }
+#nimi-ai-config {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  padding: 6px 0;
+}
+
+.nimi-shell-slot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+#nimi-ai-status {
+  white-space: normal;
+}
