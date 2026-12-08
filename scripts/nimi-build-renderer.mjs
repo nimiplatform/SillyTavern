@@ -4,8 +4,27 @@ import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import getPublicLibConfig from '../webpack.config.js';
 
-await build({ entryPoints: ['public/scripts/nimi/platform.jsx'], outfile: 'public/scripts/nimi/platform.bundle.js',
-    bundle: true, external: ['./web-runtime.js', './mobile-bridge.js'], platform: 'browser', target: 'chrome130', format: 'esm', minify: true });
+await build({
+    entryPoints: ['public/scripts/nimi/platform.jsx'],
+    outfile: 'public/scripts/nimi/platform.bundle.js',
+    bundle: true,
+    external: ['./web-runtime.js', './mobile-bridge.js'],
+    platform: 'browser',
+    target: 'chrome130',
+    format: 'esm',
+    minify: true,
+});
+await fs.mkdir('.nimi/local', { recursive: true });
+await build({
+    entryPoints: ['public/scripts/nimi/platform.web.jsx'],
+    outfile: '.nimi/local/web-platform.bundle.js',
+    bundle: true,
+    external: ['./web-runtime.js', './mobile-bridge.js'],
+    platform: 'browser',
+    target: 'chrome130',
+    format: 'esm',
+    minify: true,
+});
 await new Promise((resolve, reject) => {
     const child = spawn(process.platform === 'win32' ? 'corepack.cmd' : 'corepack', ['pnpm', 'exec', 'tailwindcss', '-i', 'public/scripts/nimi/config.css', '-o', 'public/css/nimi-kit.css', '--minify'], { stdio: 'inherit', shell: process.platform === 'win32', windowsHide: true });
     child.on('error', reject);

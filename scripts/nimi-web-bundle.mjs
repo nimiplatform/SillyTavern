@@ -17,7 +17,9 @@ const EXCLUDED_PUBLIC_FILES = new Set([
     'login.html',
     'lib.js',
     'lib.bundle.js',
-    'sillytavern-worker.js',
+    'scripts/nimi/platform.bundle.js',
+    'scripts/nimi/web-platform.bundle.js',
+    'scripts/nimi/platform-core.js',
     'scripts/nimi/mobile.css',
     'scripts/nimi/mobile-entry.bundle.js',
 ]);
@@ -25,7 +27,7 @@ const EXCLUDED_PUBLIC_FILES = new Set([
 const AUTHORING_ONLY_EXTENSIONS = new Set(['.jsx', '.ts', '.less', '.map', '.md', '']);
 const EXECUTABLE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.css', '.wasm']);
 
-export function renderWebIndexHtml(original, config, { releaseVersion = '' } = {}) {
+export function renderWebIndexHtml(original, { releaseVersion = '', devHeadHtml = '' } = {}) {
     if (!original.includes('<base href="/">')
         || !original.includes('<script type="module" src="script.js"></script>')
         || !original.includes('<script type="module" src="scripts/i18n.js"></script>')
@@ -52,9 +54,12 @@ export function renderWebIndexHtml(original, config, { releaseVersion = '' } = {
             `<script${before}src="${assetBase}/${src}"${after}></script>`
         ));
     }
+    if (devHeadHtml) {
+        html = html.replace(/<head(?:\s[^>]*)?>/iu, (match) => `${match}\n    ${devHeadHtml}`);
+    }
     return html.replace(
         '</head>',
-        `<script id="nimi-web-config" type="application/json">${JSON.stringify(config).replaceAll('<', '\\u003c')}</script><link rel="stylesheet" href="${assetBase}/scripts/nimi/web.css"></head>`,
+        `<link rel="stylesheet" href="${assetBase}/scripts/nimi/web.css"></head>`,
     );
 }
 
@@ -101,7 +106,7 @@ function shouldPlaceUnderRelease(relativePath, ext) {
     return false;
 }
 
-export async function buildHostedWebStaticDir({ root, outDir, releaseVersion, config, bundleInfo }) {
+export async function buildHostedWebStaticDir({ root, outDir, releaseVersion, bundleInfo, devHeadHtml = '' }) {
     const publicDir = path.join(root, 'public');
     const releasePrefix = path.join(outDir, '_releases', releaseVersion);
     await fs.rm(outDir, { recursive: true, force: true });
@@ -109,11 +114,18 @@ export async function buildHostedWebStaticDir({ root, outDir, releaseVersion, co
 
     const originalHtml = await fs.readFile(path.join(publicDir, 'index.html'), 'utf8');
     const loginHtml = await fs.readFile(path.join(publicDir, 'login.html'), 'utf8');
-    await fs.writeFile(path.join(outDir, 'index.html'), renderWebIndexHtml(originalHtml, config, { releaseVersion }));
+    await fs.writeFile(path.join(outDir, 'index.html'), renderWebIndexHtml(originalHtml, { releaseVersion, devHeadHtml }));
     await fs.writeFile(path.join(outDir, 'nimi-login-template.html'), renderWebLoginTemplate(loginHtml));
     await fs.writeFile(path.join(outDir, 'nimi-web-bundle.json'), JSON.stringify(bundleInfo, null, 2) + '\n');
     await fs.writeFile(path.join(releasePrefix, 'nimi-default-user.css'), '/* Account CSS loads only after the PC workspace is bound. */\n');
     await fs.copyFile(path.join(publicDir, 'lib.bundle.js'), path.join(releasePrefix, 'lib.js'));
+    const webPlatformDest = path.join(releasePrefix, 'scripts/nimi/platform.bundle.js');
+    await fs.mkdir(path.dirname(webPlatformDest), { recursive: true });
+    const webPlatformRaw = await fs.readFile(path.join(root, '.nimi/local/web-platform.bundle.js'), 'utf8');
+    const webPlatformRewritten = webPlatformRaw.includes("'/") || webPlatformRaw.includes('"/') || webPlatformRaw.includes('`/script')
+        ? rewriteReleaseModuleSpecifiers(webPlatformRaw, 'scripts/nimi/platform.bundle.js', releaseVersion)
+        : webPlatformRaw;
+    await fs.writeFile(webPlatformDest, webPlatformRewritten);
 
     async function walk(relativeDir) {
         const currentDir = relativeDir ? path.join(publicDir, relativeDir) : publicDir;

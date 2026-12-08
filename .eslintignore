@@ -1,4 +1,5 @@
 public/scripts/nimi/platform.bundle.js
+public/scripts/nimi/web-platform.bundle.js
 public/scripts/nimi/web-entry.bundle.js
 public/lib.bundle.js
 dist-web/
