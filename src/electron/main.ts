@@ -2,11 +2,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, webContents, utilityProcess } from 'electron';
 import { configureNimiElectronAppHostProfile } from '@nimiplatform/kit/shell/electron/host-profile';
+import type { NimiElectronLocalAppTunnelProxy, RegisteredNimiElectronAppBridge } from '@nimiplatform/kit/shell/electron/main';
 import fs from 'node:fs';
-import { SillyTavernDataProvider } from './web-provider.mjs';
+import { SILLYTAVERN_TUNNEL_ROUTES } from './tunnel-routes.mjs';
+import { createSillyTavernTunnelCsrfForwarder } from './tunnel-csrf-forwarder.mjs';
 import { sillyTavernDataRoot } from '../../scripts/nimi-data-root.mjs';
 
 declare const __NIMI_ELECTRON_PRODUCTION__: boolean;
+
+type TunnelCsrfForwarder = Awaited<ReturnType<typeof createSillyTavernTunnelCsrfForwarder>>;
 
 // Bind user data, session data and temp to the Host profile Nimi Desktop
 // prepared under the selected data root, before any session or window and
@@ -28,7 +32,7 @@ const {
 } = await import('@nimiplatform/kit/shell/electron/main');
 
 const APP_ID = 'org.nimiplatform.sillytavern';
-const NATIVE_BUNDLE_IDENTIFIER = "ai.nimi.apps.org.nimiplatform.sillytavern";
+const NATIVE_BUNDLE_IDENTIFIER = 'ai.nimi.apps.org.nimiplatform.sillytavern';
 const IS_PRODUCTION_BUNDLE = typeof __NIMI_ELECTRON_PRODUCTION__ !== 'undefined'
   && __NIMI_ELECTRON_PRODUCTION__;
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -42,41 +46,103 @@ const rendererUrl = developmentRendererUrl || productionRendererUrl;
 const allowedRendererUrls = [rendererUrl];
 let resettingRenderer = false;
 let quitting = false;
+let quitCleanupStarted = false;
+let appBridge: RegisteredNimiElectronAppBridge | undefined;
 let businessProcess: ReturnType<typeof utilityProcess.fork> | null = null;
-let dataProvider: SillyTavernDataProvider | undefined;
-let providerGeneration = 0;
-let retiringProvider: Promise<void> = Promise.resolve();
+let businessProcessExited = false;
+let tunnelProxy: NimiElectronLocalAppTunnelProxy | undefined;
+let tunnelForwarder: TunnelCsrfForwarder | undefined;
+let tunnelGeneration = 0;
+let retiringTunnel: Promise<void> = Promise.resolve();
 
-app.setName("SillyTavern");
+app.setName('SillyTavern');
 app.setAppUserModelId(NATIVE_BUNDLE_IDENTIFIER);
 // macOS routes Cmd+C/V/X/A/Z and Cmd+Q through application menu roles.
 Menu.setApplicationMenu(Menu.buildFromTemplate(
-  createNimiElectronStandardApplicationMenuTemplate({ appName: "SillyTavern" }),
+  createNimiElectronStandardApplicationMenuTemplate({ appName: 'SillyTavern' }),
 ));
 registerNimiElectronAppAssetProtocolScheme(protocol);
 
 void app.whenReady().then(async () => {
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(nativeAppIconPath);
-  if (!developmentRendererUrl) await startBusinessServer();
-  registerNimiElectronAppBridge({
+
+  const bridge = registerNimiElectronAppBridge({
     appId: APP_ID,
     allowedRendererUrls,
     assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
     ipcMain,
-    onSessionReady: services => {
-      const generation = ++providerGeneration;
-      const previous = dataProvider; dataProvider = undefined;
-      retiringProvider = retiringProvider.then(()=>previous?.close()).then(()=>{
-        if(generation === providerGeneration && !quitting) dataProvider = new SillyTavernDataProvider(services.integration, rendererUrl, path.join(app.getPath('temp'),'sillytavern-web',String(generation)));
-      });
+    onSessionReady: () => {
+      const generation = ++tunnelGeneration;
+      const previousTunnel = tunnelProxy;
+      tunnelProxy = undefined;
+      const previousForwarder = tunnelForwarder;
+      tunnelForwarder = undefined;
+      previousForwarder?.clearSession();
+      retiringTunnel = retiringTunnel
+        .then(async () => {
+          await previousTunnel?.close().catch(() => undefined);
+          await previousForwarder?.close().catch(() => undefined);
+        })
+        .then(async () => {
+          if (generation !== tunnelGeneration || quitting || quitCleanupStarted) return;
+          let forwarder: TunnelCsrfForwarder | undefined;
+          try {
+            forwarder = await createSillyTavernTunnelCsrfForwarder({
+              targetOrigin: new URL(rendererUrl).origin,
+              routes: SILLYTAVERN_TUNNEL_ROUTES,
+            });
+            if (generation !== tunnelGeneration || quitting || quitCleanupStarted) {
+              await forwarder.close().catch(() => undefined);
+              return;
+            }
+            const activeForwarder = forwarder;
+            const proxy = await bridge.startLocalAppTunnel({
+              baseUrl: activeForwarder.origin,
+              routes: SILLYTAVERN_TUNNEL_ROUTES,
+              locationPolicy: 'rewrite-loopback-only',
+              onClosed: () => {
+                activeForwarder.clearSession();
+                if (tunnelProxy === proxy) tunnelProxy = undefined;
+                if (tunnelForwarder === activeForwarder) {
+                  tunnelForwarder = undefined;
+                  void activeForwarder.close().catch(() => undefined);
+                }
+              },
+            });
+            if (generation !== tunnelGeneration || quitting || quitCleanupStarted) {
+              await proxy.close().catch(() => undefined);
+              await activeForwarder.close().catch(() => undefined);
+              return;
+            }
+            tunnelForwarder = activeForwarder;
+            tunnelProxy = proxy;
+          } catch (error: unknown) {
+            await forwarder?.close().catch(() => undefined);
+            if (!quitting && !quitCleanupStarted && generation === tunnelGeneration) {
+              process.stderr.write(`[sillytavern-tunnel] ${error instanceof Error ? error.message : String(error)}\n`);
+            }
+          }
+        });
     },
     onSessionInvalidated: () => {
-      providerGeneration++;
-      const previous = dataProvider; dataProvider = undefined;
-      retiringProvider = retiringProvider.then(()=>previous?.close());
+      tunnelGeneration += 1;
+      const previousTunnel = tunnelProxy;
+      tunnelProxy = undefined;
+      const previousForwarder = tunnelForwarder;
+      tunnelForwarder = undefined;
+      previousForwarder?.clearSession();
+      retiringTunnel = retiringTunnel.then(async () => {
+        await previousTunnel?.close().catch(() => undefined);
+        await previousForwarder?.close().catch(() => undefined);
+      });
       resetAccountScopedRenderer();
     },
   });
+  appBridge = bridge;
+
+  if (!developmentRendererUrl) {
+    await startBusinessServer();
+  }
   await createMainWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createMainWindow();
@@ -86,13 +152,44 @@ void app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && !resettingRenderer && BrowserWindow.getAllWindows().length === 0) app.quit();
 });
-app.on('before-quit', () => { quitting = true; void dataProvider?.close(); businessProcess?.kill(); });
+
+app.on('before-quit', (event) => {
+  if (quitting) return;
+  event.preventDefault();
+  if (quitCleanupStarted) return;
+  quitCleanupStarted = true;
+  tunnelGeneration += 1;
+  const activeBridge = appBridge;
+  appBridge = undefined;
+  const activeTunnel = tunnelProxy;
+  tunnelProxy = undefined;
+  const activeForwarder = tunnelForwarder;
+  tunnelForwarder = undefined;
+  activeForwarder?.clearSession();
+  const activeBusinessProcess = businessProcess;
+  businessProcess = null;
+
+  void (async () => {
+    try {
+      activeBridge?.unregister();
+    } catch {
+      // Ignore bridge teardown errors during process shutdown.
+    }
+    await retiringTunnel.catch(() => undefined);
+    await activeTunnel?.close().catch(() => undefined);
+    await activeForwarder?.close().catch(() => undefined);
+    await stopBusinessServer(activeBusinessProcess);
+  })().finally(() => {
+    quitting = true;
+    app.quit();
+  });
+});
 
 // A revoked/account-changed scope must not leave renderer timers or queued
 // promises alive to use the rebound Host. This does not run on normal renewal.
 function resetAccountScopedRenderer(): void {
   const windows = BrowserWindow.getAllWindows();
-  if (quitting || windows.length === 0) return;
+  if (quitting || quitCleanupStarted || windows.length === 0) return;
   resettingRenderer = true;
   try {
     for (const window of windows) window.destroy();
@@ -109,7 +206,7 @@ async function createMainWindow(): Promise<void> {
     height: 780,
     minWidth: 360,
     minHeight: 560,
-    title: "SillyTavern",
+    title: 'SillyTavern',
     autoHideMenuBar: true,
     webPreferences: {
       preload: preloadPath,
@@ -159,6 +256,26 @@ function readDevelopmentRendererUrl(): string {
   return parsed.origin;
 }
 
+async function stopBusinessServer(child: ReturnType<typeof utilityProcess.fork> | null): Promise<void> {
+  if (!child || businessProcessExited) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      resolve();
+    }, 1200);
+    timer.unref?.();
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    try {
+      child.kill();
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
 async function startBusinessServer(): Promise<void> {
   // Fixed business process, with no Host launch/credential/Runtime environment.
   const env: Record<string, string> = {};
@@ -170,6 +287,7 @@ async function startBusinessServer(): Promise<void> {
   const businessTemp = path.join(sillyTavernDataRoot(), 'tmp');
   fs.mkdirSync(businessTemp, { recursive: true });
   for (const key of ['TMPDIR', 'TEMP', 'TMP']) env[key] = businessTemp;
+  businessProcessExited = false;
   businessProcess = utilityProcess.fork(path.join(appRoot, 'scripts', 'nimi-server.mjs'), [], {
     cwd: appRoot, env, stdio: 'pipe', serviceName: 'SillyTavern Data',
   });
@@ -178,7 +296,12 @@ async function startBusinessServer(): Promise<void> {
   const child = businessProcess;
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => { child.kill(); reject(new Error('SillyTavern data server startup timed out.')); }, 30000);
-    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`SillyTavern data server exited (${code}).`)); if (!quitting) app.quit(); });
+    child.once('exit', (code) => {
+      businessProcessExited = true;
+      clearTimeout(timer);
+      reject(new Error(`SillyTavern data server exited (${code}).`));
+      if (!quitting && !quitCleanupStarted) app.quit();
+    });
     child.on('message', (message) => {
       if (message?.type !== 'sillytavern-ready') return;
       clearTimeout(timer);
