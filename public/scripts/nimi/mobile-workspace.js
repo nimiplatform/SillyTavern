@@ -1,4 +1,12 @@
-import { bindSillyWebScope, openSillyWebData, installSillyWebData } from './web-runtime.js';
+import {
+    bindSillyWebScope,
+    applySillyWebUserCss,
+    inspectSillyTunnelWorkspace,
+    installSillyMobileTunnelFetch,
+    installSillyWebAssetHydration,
+    setSillyWebNamespace,
+    workspaceCacheNamespace,
+} from './web-runtime.js';
 import { bindMobileWorkspace, setMobileViewRestoring } from './mobile-bridge.js';
 import { currentMobileChat, restoreMobileChat } from './mobile-chat.js';
 import { installMobileFiles } from './mobile-files.js';
@@ -8,16 +16,15 @@ let attached = false;
 window.acceptSillyMobileScope = (scope, services) => {
     if (attached) throw new Error('This SillyTavern document already has its scope.');
     attached = true;
-    bindSillyWebScope(scope); bindMobileWorkspace(services, scope.signal);
+    bindSillyWebScope(scope);
+    bindMobileWorkspace(services, scope.signal);
     const statusNode = document.getElementById('nimi-web-access');
     const ended = event => { if (!scope.signal.aborted) services.failed(event.detail || 'The original PC connection ended.'); };
     window.addEventListener('nimi-web-ended', ended);
     window.addEventListener('pagehide', () => services.documentEnded(), { once: true });
     void (async () => {
-        const binding = await openSillyWebData(services.resume);
-        services.opened(binding.descriptor);
-        await installSillyWebData(binding);
-        let status = await binding.inspect();
+        installSillyMobileTunnelFetch(scope, services.routes);
+        let status = await inspectSillyTunnelWorkspace();
         if (!status.ready) throw new Error('Keep the original SillyTavern App open on the PC.');
         if (status.loginRequired) {
             const original = [...document.body.childNodes].filter(node => node !== statusNode);
@@ -27,21 +34,38 @@ window.acceptSillyMobileScope = (scope, services) => {
             if (!response.ok) throw new Error('The original business login page could not be loaded.');
             const parsed = new DOMParser().parseFromString(await response.text(), 'text/html');
             parsed.querySelectorAll('script').forEach(node => node.remove());
-            const login = [...parsed.body.childNodes]; login.forEach(node => document.body.insertBefore(node, statusNode));
-            document.body.className = 'login'; document.body.dataset.nimiBusinessLogin = 'true'; document.body.dataset.nimiWebReady = 'login';
-            const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/css/login.css'; document.head.append(css);
+            parsed.querySelectorAll('[onclick]').forEach(node => node.removeAttribute('onclick'));
+            const login = [...parsed.body.childNodes];
+            login.forEach(node => document.body.insertBefore(node, statusNode));
+            document.body.className = 'login';
+            document.body.dataset.nimiBusinessLogin = 'true';
+            document.body.dataset.nimiWebReady = 'login';
+            const css = document.createElement('link');
+            css.rel = 'stylesheet';
+            css.href = '/css/login.css';
+            document.head.append(css);
             const success = new Promise(resolve => window.addEventListener('nimi-business-login', resolve, { once: true }));
-            await import('/scripts/login.js'); await success;
-            status = await binding.inspect();
+            await import('/scripts/login.js');
+            await success;
+            status = await inspectSillyTunnelWorkspace();
             if (!status.ready || status.loginRequired) throw new Error('SillyTavern did not confirm the business account.');
-            login.forEach(node => node.remove()); original.forEach(node => document.body.insertBefore(node, statusNode));
-            css.remove(); document.body.className = bodyClass; delete document.body.dataset.nimiBusinessLogin;
+            login.forEach(node => node.remove());
+            original.forEach(node => document.body.insertBefore(node, statusNode));
+            css.remove();
+            document.body.className = bodyClass;
+            delete document.body.dataset.nimiBusinessLogin;
         }
         scope.signal.throwIfAborted();
+        const targetRef = scope.client?.primary?.bindingId || scope.viewKey;
+        const namespace = await workspaceCacheNamespace(status.userHandle, targetRef);
+        setSillyWebNamespace(namespace);
         let deliver;
-        const snapshot = services.ready(binding.descriptor, binding.namespace, (key, files) => {
-            scope.signal.throwIfAborted(); if (!deliver) throw new Error('The original file input is not ready.'); return deliver(key, files);
+        const snapshot = services.ready({ targetRef }, namespace, (key, files) => {
+            scope.signal.throwIfAborted();
+            if (!deliver) throw new Error('The original file input is not ready.');
+            return deliver(key, files);
         });
+        installSillyWebAssetHydration({ interceptDownloads: false });
         // Only a prior view of this verified account/PC resumes. A first launch
         // retains SillyTavern's original startup preference and commands.
         setMobileViewRestoring(snapshot.chat !== undefined);
@@ -60,16 +84,19 @@ window.acceptSillyMobileScope = (scope, services) => {
             throw error;
         } finally { setMobileViewRestoring(false); }
         const selected = () => { if (!scope.signal.aborted) services.selectedChat(currentMobileChat(app, groups)); };
-        app.eventSource.on(app.event_types.CHAT_CHANGED, selected); selected();
+        app.eventSource.on(app.event_types.CHAT_CHANGED, selected);
+        selected();
         scope.signal.addEventListener('abort', () => app.eventSource.removeListener(app.event_types.CHAT_CHANGED, selected), { once: true });
         deliver = installMobileFiles({ signal: scope.signal, context, draft: snapshot.draft });
         installMobileDownloads(scope.signal);
-        const userCss = document.querySelector('link[href="/nimi-default-user.css"]');
-        if (userCss) userCss.href = '/css/user.css?nimi-web=1';
+        await applySillyWebUserCss();
         statusNode.remove();
         document.body.inert = false;
     })().catch(error => {
-        if (!scope.signal.aborted) { statusNode.textContent = String(error.message || error); services.failed(String(error.message || error)); }
+        if (!scope.signal.aborted) {
+            statusNode.textContent = String(error.message || error);
+            services.failed(String(error.message || error));
+        }
     });
 };
 parent.postMessage('sillytavern-mobile-ready', location.origin);

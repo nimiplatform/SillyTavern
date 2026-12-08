@@ -1,12 +1,27 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createMobileNimiAppSession } from '@nimiplatform/kit/auth/app/mobile';
-import { NimiAppSessionProvider, NimiAppAccessGate, NimiAccountControl, useNimiAppSession } from '@nimiplatform/kit/auth/app';
-import { NimiThemeProvider, TooltipProvider, Popover, PopoverTrigger, PopoverContent, Button } from '@nimiplatform/kit/ui';
+import { createMobileNimiAppSession } from '@nimiplatform/app-shell/mobile';
+import { SILLYTAVERN_MANIFEST_TUNNEL_ROUTES } from '../../../src/electron/tunnel-routes.mjs';
 import { MobileWorkspaceState } from './mobile-state.js';
 import { saveAndroidFile, saveAndroidStream, savedFileMessage } from './mobile-save.js';
 
-const session = createMobileNimiAppSession(__NIMI_APP_MOBILE_CONFIG__);
+const MOBILE_REMOTE_ACCESS = Object.freeze({
+    mode: 'pc-app-tunnel',
+    routes: SILLYTAVERN_MANIFEST_TUNNEL_ROUTES,
+});
+
+const session = createMobileNimiAppSession({
+    ...__NIMI_APP_MOBILE_CONFIG__,
+    enableTunnel: true,
+    remoteAccess: MOBILE_REMOTE_ACCESS,
+});
+
+function useMobileSessionSnapshot() {
+    return useSyncExternalStore(
+        (listener) => session.subscribe(listener),
+        () => session.getSnapshot(),
+    );
+}
 
 function Workspace({ scope, state, saveFile }) {
     const frame = useRef(null);
@@ -19,11 +34,10 @@ function Workspace({ scope, state, saveFile }) {
             attached = true;
             const child = event.source;
             const live = () => !scope.signal.aborted && frame.current?.contentWindow === child;
-            // A public, already-scoped client is passed once to this same-origin document.
+            // A public, already-scoped client (with DC2 tunnel) is passed once to this same-origin document.
             // No SDK method multiplexer, credentials, or mutable global client is introduced.
             child.acceptSillyMobileScope(scope, {
-                resume: state.resume,
-                opened: descriptor => { if (live()) state.rememberSession(descriptor, scope.signal); },
+                routes: SILLYTAVERN_MANIFEST_TUNNEL_ROUTES,
                 ready: (descriptor, namespace, deliver) => {
                     if (!live()) throw new Error('The original document ended.');
                     state.bind({ target: descriptor.targetRef, namespace, view, signal: scope.signal, deliver });
@@ -50,14 +64,14 @@ function Workspace({ scope, state, saveFile }) {
     };
     return <>
         {error && <section className="silly-mobile-notice" role="alert"><p>{error}</p><div>
-            <Button onClick={() => void reconnect(false)}>Reconnect PC workspace</Button>
-            <Button tone="secondary" onClick={() => void reconnect(true)}>Open new PC session</Button>
+            <button type="button" onClick={() => void reconnect(false)}>Reconnect PC workspace</button>
+            <button type="button" onClick={() => void reconnect(true)}>Open new PC session</button>
         </div><p>Saved characters and chats remain on the PC. An uncertain action is never repeated automatically.</p></section>}
         <iframe ref={frame} src="/workspace.html" title="SillyTavern workspace" allow="microphone" inert={!!error}/>
     </>;
 }
 
-function IdentityWorkspace({ identity }) {
+function IdentityWorkspace({ identity, snapshot }) {
     const input = useRef(null);
     const [state] = useState(() => new MobileWorkspaceState(identity.signal, intent => {
         const element = input.current;
@@ -79,26 +93,68 @@ function IdentityWorkspace({ identity }) {
         element?.addEventListener('cancel', cancel); return () => element?.removeEventListener('cancel', cancel);
     }, [state]);
     const selection = state.selection;
+    const scope = snapshot.runtime.status === 'connected' ? snapshot.runtime.scope : null;
     return <>
         <input ref={input} type="file" hidden aria-label="Choose a file on Android" onChange={event => {
             const files = Array.from(event.currentTarget.files || []); event.currentTarget.value = ''; state.selected(files);
         }}/>
         {selection && <section className="silly-mobile-notice" aria-live="polite"><strong>{selection.files.map(file => file.name).join(', ')}</strong>
             <p>{selection.state === 'unconfirmed' ? 'Delivery was not confirmed. Inspect the PC result before discarding and choosing again; the action will not be replayed.' : `Your selection is retained for ${selection.intent.label}. Reconnect the original PC/account and reopen that upload action if needed, then continue explicitly.`}</p>
-            <div><Button disabled={!state.canDeliver()} onClick={() => state.deliver()}>Continue with selected files</Button>
-                <Button tone="secondary" disabled={selection.state === 'delivering'} onClick={() => state.discard()}>Discard selection</Button></div>
+            <div><button type="button" disabled={!state.canDeliver()} onClick={() => state.deliver()}>Continue with selected files</button>
+                <button type="button" disabled={selection.state === 'delivering'} onClick={() => state.discard()}>Discard selection</button></div>
         </section>}
         {saved && <p className="silly-mobile-notice" role="status">{saved}</p>}
-        <NimiAppAccessGate title="SillyTavern" language="en">{scope => <Workspace key={scope.viewKey} scope={scope} state={state} saveFile={saveFile}/>}</NimiAppAccessGate>
+        {scope
+            ? <Workspace key={scope.viewKey} scope={scope} state={state} saveFile={saveFile}/>
+            : <section className="silly-mobile-notice" role="status">
+                <p>{snapshot.issue?.message || (snapshot.runtime.status === 'connecting' ? 'Connecting to your PC runtime…' : 'Connect to your PC runtime to open SillyTavern.')}</p>
+                <button type="button" onClick={() => void session.connectRuntime()}>Connect PC</button>
+            </section>}
     </>;
 }
+
 function App() {
-    const { snapshot } = useNimiAppSession();
+    const snapshot = useMobileSessionSnapshot();
     const identity = snapshot.identity.status === 'signed-in' ? snapshot.identity : null;
-    return <div className="silly-mobile-shell"><header><strong>SillyTavern</strong>{identity && <Popover><PopoverTrigger asChild><Button tone="secondary" size="sm">{identity.user?.displayName || 'Nimi'}</Button></PopoverTrigger><PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] p-4"><NimiAccountControl language="en"/></PopoverContent></Popover>}</header>
-        <details className="silly-mobile-about"><summary>PC workspace</summary><p>Keep SillyTavern running on your PC. Characters, chats, business accounts and original files stay there. This App uses Nimi's configured resources and saves exports to this device.</p></details>
-        <NimiAppAccessGate title="SillyTavern" language="en" requireRuntime={false}>{identity && <IdentityWorkspace key={identity.viewKey} identity={identity}/>}</NimiAppAccessGate>
+    const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+
+    return <div className="silly-mobile-shell">
+        <header>
+            <strong>SillyTavern</strong>
+            {identity && (
+                <div>
+                    <button type="button" onClick={() => setAccountMenuOpen(open => !open)}>
+                        {identity.user?.displayName || 'Nimi'}
+                    </button>
+                    {accountMenuOpen && (
+                        <div className="silly-mobile-notice">
+                            <p>{identity.user?.displayName || identity.user?.handle || 'Signed in'}</p>
+                            {session.account.kind === 'app-session' && (
+                                <button type="button" disabled={snapshot.busy !== 'none'} onClick={() => void session.account.signOut()}>
+                                    Sign out
+                                </button>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+        </header>
+        <details className="silly-mobile-about">
+            <summary>PC workspace</summary>
+            <p>Keep SillyTavern running on your PC. Characters, chats, business accounts and original files stay there. This App uses Nimi's configured resources and saves exports to this device.</p>
+        </details>
+        {identity
+            ? <IdentityWorkspace key={identity.viewKey} identity={identity} snapshot={snapshot}/>
+            : <section className="silly-mobile-notice" role="status">
+                <p>{snapshot.issue?.message || (snapshot.identity.status === 'checking' ? 'Checking Nimi account…' : 'Sign in with Nimi to connect to your PC workspace.')}</p>
+                {session.account.kind === 'app-session' && snapshot.identity.status !== 'checking' && (
+                    <button type="button" disabled={snapshot.busy !== 'none'} onClick={() => void session.account.signIn()}>
+                        Sign in with Nimi
+                    </button>
+                )}
+            </section>}
     </div>;
 }
-createRoot(document.getElementById('root')).render(<NimiThemeProvider accentPack="nimi-accent"><TooltipProvider><NimiAppSessionProvider session={session}><App/></NimiAppSessionProvider></TooltipProvider></NimiThemeProvider>);
+
+createRoot(document.getElementById('root')).render(<App/>);
 void session.start();

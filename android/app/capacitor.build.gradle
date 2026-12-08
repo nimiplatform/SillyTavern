@@ -9,7 +9,7 @@ android {
 
 apply from: "../capacitor-cordova-android-plugins/cordova.variables.gradle"
 dependencies {
-    implementation project(':nimiplatform-kit')
+    implementation project(':nimiplatform-app-shell')
     implementation project(':capacitor-app')
     implementation project(':capacitor-browser')
 
