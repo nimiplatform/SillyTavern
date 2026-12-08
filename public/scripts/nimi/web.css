@@ -6,7 +6,7 @@ body[data-nimi-web-ready] #rm_api_block .menu_button{width:fit-content;max-width
 #nimi-web-access .nimi-web-card{width:min(100%,560px);display:flex;flex-direction:column;gap:16px;padding:24px;border:1px solid var(--nimi-border-muted,#606069);border-radius:12px;background:var(--nimi-surface-card,#303035)}
 #nimi-web-access h1{font-size:24px;font-weight:700}#nimi-web-access p{white-space:normal;line-height:1.5}
 #nimi-web-access .nimi-web-card button{min-height:40px;padding:8px 14px;border:1px solid #777;border-radius:6px;cursor:pointer}
-body[data-nimi-web-ready="false"]>:not(#nimi-web-access){visibility:hidden;pointer-events:none}
+body[data-nimi-web-ready="false"]>:not(#nimi-web-access,nimi-shell){visibility:hidden;pointer-events:none}
 body[data-nimi-web-ready="login"]>#nimi-web-access{position:fixed;inset:auto 12px 12px auto;width:auto;background:#242425;border:1px solid #777;border-radius:8px;padding:8px}
 body[data-nimi-web-ready="login"] #nimi-web-access .nimi-web-card{display:none}
 
