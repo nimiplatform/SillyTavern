@@ -1,21 +1,196 @@
+schema_version: 2
 app_id: org.nimiplatform.sillytavern
 public_slug: sillytavern
-display_name: SillyTavern
-version: 1.19.9-nimi.2
 profile: standalone
 manifest_role: submitted-input
+carriers:
+  - native
+  - web
+  - mobile
+surface_tone: dark
+access_mode: auth-required
+locales:
+  en:
+    display_name: SillyTavern
+    summary: Build character cards and give each story a setting. Chat with your Nimi models, shape the next reply, and keep the conversation in your PC library.
+  zh:
+    display_name: SillyTavern
+    summary: 为角色设定来历、语气与开场白，使用 Nimi 模型与他们交谈。你可以修改回复、续写场景，或回到电脑上的角色库接着聊。
 app_access:
   - runtime.consume
-  - integration.consume
-  - integration.provide
-capability_contract_refs:
-  - text.generate
-  - text.embed
-  - image.generate
-  - audio.synthesize
-  - audio.transcribe
-  - text.decide
-required_standardized_feature_refs: []
+  - remote.tunnel
+ai_slots:
+  - slot_id: main
+    capability_contract: text.generate
+    label: Chat Model
+    description: Primary model for character chat, continuations, tool calling, and media captions.
+    required: true
+  - slot_id: embed
+    capability_contract: text.embed
+    label: Retrieval Embeddings
+    description: Optional embedding model for RAG vector memory and world book retrieval.
+    required: false
+  - slot_id: image
+    capability_contract: image.generate
+    label: Image Generation
+    description: Optional model for generating or editing character and scene images.
+    required: false
+  - slot_id: speech
+    capability_contract: audio.synthesize
+    label: Text-to-Speech
+    description: Optional speech synthesis model and voice for reading character replies aloud.
+    required: false
+  - slot_id: transcribe
+    capability_contract: audio.transcribe
+    label: Speech-to-Text
+    description: Optional speech recognition model for voice input and audio recordings.
+    required: false
+  - slot_id: decide
+    capability_contract: text.decide
+    label: Expression Classifier
+    description: Optional classifier model for choosing character sprite expressions.
+    required: false
+remote_access:
+  mode: pc-app-tunnel
+  routes:
+    - path: /csrf-token
+      methods: [GET]
+      kind: http
+    - path: /version
+      methods: [GET]
+      kind: http
+    - path: /thumbnail
+      methods: [GET, HEAD]
+      kind: http
+    - path: /css/user.css
+      methods: [GET]
+      kind: http
+    - path: /api/ping
+      methods: [POST]
+      kind: http
+    - path: /api/users/me
+      methods: [GET]
+      kind: http
+    - path: /api/users/login
+      methods: [POST]
+      kind: http
+    - path: /api/users/logout
+      methods: [POST]
+      kind: http
+    - path: /api/characters/:action
+      methods: [POST]
+      kind: http
+    - path: /api/chats/:action
+      methods: [POST]
+      kind: http
+    - path: /api/chats/group/:action
+      methods: [POST]
+      kind: http
+    - path: /api/groups/:action
+      methods: [POST]
+      kind: http
+    - path: /api/worldinfo/:action
+      methods: [POST]
+      kind: http
+    - path: /api/settings/:action
+      methods: [POST]
+      kind: http
+    - path: /api/presets/:action
+      methods: [POST]
+      kind: http
+    - path: /api/themes/:action
+      methods: [POST]
+      kind: http
+    - path: /api/avatars/:action
+      methods: [POST]
+      kind: http
+    - path: /api/backgrounds/:action
+      methods: [POST]
+      kind: http
+    - path: /api/sprites/:action
+      methods: [GET, POST]
+      kind: http
+    - path: /api/images/:action
+      methods: [POST]
+      kind: http
+    - path: /api/images/list/:folder
+      methods: [POST]
+      kind: http
+    - path: /api/image-metadata
+      methods: [POST]
+      kind: http
+    - path: /api/image-metadata/:action
+      methods: [POST]
+      kind: http
+    - path: /api/image-metadata/folders/:action
+      methods: [POST]
+      kind: http
+    - path: /api/files/:action
+      methods: [POST]
+      kind: http
+    - path: /api/assets/get
+      methods: [POST]
+      kind: http
+    - path: /api/assets/delete
+      methods: [POST]
+      kind: http
+    - path: /api/assets/character
+      methods: [POST]
+      kind: http
+    - path: /api/nimi-media/records
+      methods: [GET]
+      kind: http
+    - path: /api/nimi-media/save
+      methods: [POST]
+      kind: http
+    - path: /api/vector/:action
+      methods: [POST]
+      kind: http
+    - path: /api/quick-replies/:action
+      methods: [POST]
+      kind: http
+    - path: /api/moving-ui/:action
+      methods: [POST]
+      kind: http
+    - path: /api/stats/:action
+      methods: [POST]
+      kind: http
+    - path: /api/backups/chat/:action
+      methods: [POST]
+      kind: http
+    - path: /api/data-maid/:action
+      methods: [GET, POST]
+      kind: http
+    - path: /api/tokenizers/:tokenizer/:action
+      methods: [POST]
+      kind: http
+    - path: /api/extensions/discover
+      methods: [GET]
+      kind: http
+    - path: /backgrounds/:file
+      methods: [GET, HEAD]
+      kind: http
+    - path: /backgrounds/:folder/:file
+      methods: [GET, HEAD]
+      kind: http
+    - path: /characters/:file
+      methods: [GET, HEAD]
+      kind: http
+    - path: /User%20Avatars/:file
+      methods: [GET, HEAD]
+      kind: http
+    - path: /assets/:kind/:file
+      methods: [GET, HEAD]
+      kind: http
+    - path: /assets/:kind/:character/:file
+      methods: [GET, HEAD]
+      kind: http
+    - path: /user/images/:character/:file
+      methods: [GET, HEAD]
+      kind: http
+    - path: /user/files/:file
+      methods: [GET, HEAD]
+      kind: http
 storage_policy:
   kind: app-owned-os-storage
   os_storage_disclosure:
@@ -29,9 +204,20 @@ storage_policy:
       purpose: Character cards, Persona, chats, world books, settings, media, backups
         and retrieval indexes on Windows; independent of Nimi accounts.
       expected_size_band: User-controlled; megabytes to multiple gigabytes.
+build:
+  output_dir: dist-web
+  build_command: pnpm run build:web
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      payload_path: dist-electron-package/sillytavern-shell-win32-x64
+      runtime_entry: payload/sillytavern-shell.exe
+      build_command: pnpm run build:electron:production
+    macos-aarch64:
+      payload_path: dist-electron-package/sillytavern-shell-darwin-arm64
+      runtime_entry: payload/sillytavern-shell.app/Contents/MacOS/sillytavern-shell
+      build_command: pnpm run build:electron:production
 metadata:
-  summary: Character chats, Persona, world books, tools, retrieval and media with
-    Nimi AI.
   icon: public/img/apple-icon-512x512.png
   release_notes: NIMI_RELEASE_NOTES.md
   author: SillyTavern contributors
@@ -48,9 +234,7 @@ metadata:
       surface_tone: dark
     locales:
       en:
-        display_name: SillyTavern
         tagline: Write a character, then meet them in conversation.
-        summary: Build character cards and give each story a setting. Chat with your Nimi models, shape the next reply, and keep the conversation in your PC library.
         highlights:
           - id: character
             title: Give your character a voice
@@ -61,9 +245,7 @@ metadata:
             description: Edit a line, continue the scene or branch the conversation. Reopen the saved chat on your PC.
             showcase_id: harbor-letter
       zh:
-        display_name: SillyTavern
         tagline: 写下一张角色卡，和故事里的人见面。
-        summary: 为角色设定来历、语气与开场白，使用 Nimi 模型与他们交谈。你可以修改回复、续写场景，或回到电脑上的角色库接着聊。
         introduction_file: NIMI_APP.zh.md
         highlights:
           - id: character

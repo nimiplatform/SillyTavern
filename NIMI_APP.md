@@ -13,7 +13,7 @@ Image generation, speech synthesis/transcription, and vector retrieval require t
 
 ## Continue in a browser
 
-Keep SillyTavern open on your PC. In the Web app, sign in with Nimi. In Home’s Integrations settings, allow the SillyTavern Web app to use the PC library. If the library uses SillyTavern accounts, sign in to that account as well.
+Keep SillyTavern open on your PC. In the Web app, sign in with the same Nimi account, then approve the SillyTavern remote tunnel source in Nimi Home (**Remote Access**) bound to your PC SillyTavern installation. Remote access operates directly on your personal single-owner PC library.
 
 Open the connection panel and select a text model, or apply the models already selected on your PC. Pick a character to open a chat. Edits you save in the browser appear in the same PC library. During a brief disconnect you can keep typing your draft. Reconnect before sending it. Signing out closes the workspace, so save anything you want to keep first.
 
