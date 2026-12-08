@@ -5,6 +5,7 @@ import { buildSync } from 'esbuild';
 import { createNimiLocalAppAIConsumptionClient } from '../../node_modules/@nimiplatform/sdk/dist/core/app/local-app-runtime-platform-ai.js';
 import { createNimiLocalAppAIConfigClient } from '../../node_modules/@nimiplatform/sdk/dist/core/app/local-app-runtime-platform-ai-config.js';
 import { SILLYTAVERN_MANIFEST_TUNNEL_ROUTES } from '../../src/electron/tunnel-routes.mjs';
+import { matchesSillyTunnelRoute } from '../../public/scripts/nimi/web-runtime.js';
 
 // Exercise the actual iframe DC2 tunnel fetch & SDK input bridge against the
 // installed SDK's realm checks. The in-memory shell is a unit fixture, not Runtime proof.
@@ -132,4 +133,34 @@ test('mobile configuration and scenario data pass SDK checks while original abor
     controller.abort();
     assert.equal(carrierSignal.aborted, true);
     await rejected;
+});
+
+test('matchesSillyTunnelRoute allows filenames containing consecutive dots while rejecting path traversal segments', () => {
+    assert.equal(matchesSillyTunnelRoute(SILLYTAVERN_MANIFEST_TUNNEL_ROUTES, 'GET', '/characters/Portrait..v2.png'), true);
+    assert.equal(matchesSillyTunnelRoute(SILLYTAVERN_MANIFEST_TUNNEL_ROUTES, 'GET', '/backgrounds/night..city.jpg'), true);
+
+    const rejectedPaths = [
+        '/characters/..',
+        '/characters/.',
+        '/characters/../secret',
+        '/characters/./secret',
+        '/characters/%2e%2e',
+        '/characters/%2e',
+        '/characters/%2e%2e/secret',
+        '/characters/.%2e',
+        '/characters/..%2fsecret',
+        '/characters/%2e%2e%2fsecret',
+        '/characters/..%5csecret',
+        '/characters/a%2fb.png',
+        '/characters/a%5cb.png',
+        '/characters/a\\b.png',
+        '/characters//Portrait.png',
+    ];
+    for (const badPath of rejectedPaths) {
+        assert.equal(
+            matchesSillyTunnelRoute(SILLYTAVERN_MANIFEST_TUNNEL_ROUTES, 'GET', badPath),
+            false,
+            `expected traversal/separator path to be rejected: ${badPath}`,
+        );
+    }
 });

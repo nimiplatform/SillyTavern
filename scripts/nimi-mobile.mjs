@@ -1,11 +1,15 @@
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { build } from 'esbuild';
+import { parseAppManifestV2, projectShellBootstrapFromManifest } from '@nimiplatform/app-tools/vite';
 import { mobileAccess } from '../capacitor.config.ts';
 import { renderMobileWorkspace } from './nimi-mobile-html.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
+const manifest = parseAppManifestV2(readFileSync(path.join(root, 'nimi.app.yaml'), 'utf8'));
+const mobileBootstrap = projectShellBootstrapFromManifest(manifest, { carrier: 'mobile' });
 const out = path.resolve(root, 'dist-mobile');
 const source = path.join(root, 'public');
 if (path.dirname(out) !== root || path.basename(out) !== 'dist-mobile') throw new Error('Invalid generated mobile directory.');
@@ -44,6 +48,9 @@ await build({
     format: 'esm',
     target: 'chrome120',
     minify: true,
-    define: { __NIMI_APP_MOBILE_CONFIG__: JSON.stringify(mobileAccess) },
+    define: {
+        __NIMI_APP_MOBILE_CONFIG__: JSON.stringify(mobileAccess),
+        __NIMI_APP_SHELL_BOOTSTRAP__: JSON.stringify(mobileBootstrap),
+    },
 });
 console.log('Built the original SillyTavern workspace and official mobile identity carrier.');

@@ -1,3 +1,4 @@
+/* global __NIMI_APP_SHELL_BOOTSTRAP__ */
 import { isNimiWeb, getSillyWebScope } from './web-runtime.js';
 import { toSdkInput } from './mobile-bridge.js';
 import { createNimiLocalAppTextModel } from '@nimiplatform/sdk/ai';
@@ -7,24 +8,13 @@ import { ScenarioType } from '@nimiplatform/sdk/runtime/generated';
 import { getNimiShell } from '@nimiplatform/app-shell';
 import { planAppAiChatReplay } from '@nimiplatform/kit/features/chat/runtime';
 
-export const APP_ID = 'org.nimiplatform.sillytavern';
-export const CAPABILITIES = ['text.generate', 'text.embed', 'image.generate', 'audio.synthesize', 'audio.transcribe', 'text.decide'];
-export const SLOT_BY_CONTRACT = Object.freeze({
-    'text.generate': 'main',
-    'text.embed': 'embed',
-    'image.generate': 'image',
-    'audio.synthesize': 'speech',
-    'audio.transcribe': 'transcribe',
-    'text.decide': 'decide',
-});
-export const DECLARED_AI_SLOTS = Object.freeze([
-    { slotId: 'main', capabilityContract: 'text.generate', label: 'Chat Model', description: 'Primary model for character chat, continuations, tool calling, and media captions.', required: true },
-    { slotId: 'embed', capabilityContract: 'text.embed', label: 'Retrieval Embeddings', description: 'Optional embedding model for RAG vector memory and world book retrieval.', required: false },
-    { slotId: 'image', capabilityContract: 'image.generate', label: 'Image Generation', description: 'Optional model for generating or editing character and scene images.', required: false },
-    { slotId: 'speech', capabilityContract: 'audio.synthesize', label: 'Text-to-Speech', description: 'Optional speech synthesis model and voice for reading character replies aloud.', required: false },
-    { slotId: 'transcribe', capabilityContract: 'audio.transcribe', label: 'Speech-to-Text', description: 'Optional speech recognition model for voice input and audio recordings.', required: false },
-    { slotId: 'decide', capabilityContract: 'text.decide', label: 'Expression Classifier', description: 'Optional classifier model for choosing character sprite expressions.', required: false },
-]);
+const SHELL_BOOTSTRAP = typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== 'undefined' ? __NIMI_APP_SHELL_BOOTSTRAP__ : undefined;
+export const APP_ID = SHELL_BOOTSTRAP?.appId ?? '';
+export const DECLARED_AI_SLOTS = Object.freeze(SHELL_BOOTSTRAP?.aiSlots ?? []);
+export const CAPABILITIES = DECLARED_AI_SLOTS.map(slot => slot.capabilityContract);
+export const SLOT_BY_CONTRACT = Object.freeze(
+    Object.fromEntries(DECLARED_AI_SLOTS.map(slot => [slot.capabilityContract, slot.slotId])),
+);
 
 const SHELL_PILLS_HTML = `
 <div class="nimi-shell-slot-list">

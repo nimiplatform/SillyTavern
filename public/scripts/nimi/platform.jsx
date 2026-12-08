@@ -1,3 +1,4 @@
+/* global __NIMI_APP_SHELL_BOOTSTRAP__ */
 import { createNimiClient } from '@nimiplatform/sdk';
 import {
     createNimiLocalAppStandardShellSurface,
@@ -5,7 +6,6 @@ import {
     getNimiShell,
 } from '@nimiplatform/app-shell/runtime';
 import {
-    APP_ID,
     CAPABILITIES,
     SLOT_BY_CONTRACT,
     DECLARED_AI_SLOTS,
@@ -15,16 +15,6 @@ import {
     createNimiPlatform,
 } from './platform-core.js';
 
-const DESKTOP_SHELL_BOOTSTRAP = Object.freeze({
-    appId: APP_ID,
-    slug: 'sillytavern',
-    displayName: 'SillyTavern',
-    surfaceTone: 'dark',
-    accessMode: 'auth-required',
-    carrier: 'native',
-    aiSlots: DECLARED_AI_SLOTS,
-});
-
 let desktopShellReady = false;
 let client;
 
@@ -32,11 +22,11 @@ const platform = createNimiPlatform({
     initDesktopShell() {
         if (desktopShellReady || typeof document === 'undefined') return getNimiShell();
         desktopShellReady = true;
-        if (!document.getElementById('nimi-shell-bootstrap')) {
+        if (!document.getElementById('nimi-shell-bootstrap') && typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== 'undefined') {
             const script = document.createElement('script');
             script.id = 'nimi-shell-bootstrap';
             script.type = 'application/json';
-            script.textContent = JSON.stringify(DESKTOP_SHELL_BOOTSTRAP);
+            script.textContent = JSON.stringify(__NIMI_APP_SHELL_BOOTSTRAP__);
             (document.head ?? document.documentElement).appendChild(script);
         }
         return ensureNimiShellMounted(document);

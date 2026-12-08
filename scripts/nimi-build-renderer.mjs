@@ -1,8 +1,14 @@
 import { build } from 'esbuild';
 import webpack from 'webpack';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { parseAppManifestV2, projectShellBootstrapFromManifest } from '@nimiplatform/app-tools/vite';
 import getPublicLibConfig from '../webpack.config.js';
+
+const manifest = parseAppManifestV2(readFileSync('nimi.app.yaml', 'utf8'));
+const desktopBootstrap = projectShellBootstrapFromManifest(manifest, { carrier: 'native' });
+const webBootstrap = projectShellBootstrapFromManifest(manifest, { carrier: 'hosted-web' });
 
 await build({
     entryPoints: ['public/scripts/nimi/platform.jsx'],
@@ -13,6 +19,9 @@ await build({
     target: 'chrome130',
     format: 'esm',
     minify: true,
+    define: {
+        __NIMI_APP_SHELL_BOOTSTRAP__: JSON.stringify(desktopBootstrap),
+    },
 });
 await fs.mkdir('.nimi/local', { recursive: true });
 await build({
@@ -24,6 +33,9 @@ await build({
     target: 'chrome130',
     format: 'esm',
     minify: true,
+    define: {
+        __NIMI_APP_SHELL_BOOTSTRAP__: JSON.stringify(webBootstrap),
+    },
 });
 await new Promise((resolve, reject) => {
     const child = spawn(process.platform === 'win32' ? 'corepack.cmd' : 'corepack', ['pnpm', 'exec', 'tailwindcss', '-i', 'public/scripts/nimi/config.css', '-o', 'public/css/nimi-kit.css', '--minify'], { stdio: 'inherit', shell: process.platform === 'win32', windowsHide: true });

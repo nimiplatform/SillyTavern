@@ -39,16 +39,34 @@ function matchRoutePattern(pattern, pathname) {
     return true;
 }
 
+function hasTraversalSegment(pathname) {
+    return pathname.split('/').some(segment => segment === '.' || segment === '..');
+}
+
 export function matchesSillyTunnelRoute(routes, method, pathname) {
     if (!Array.isArray(routes) || routes.length === 0) return false;
     if (!pathname || !pathname.startsWith('/') || pathname.startsWith('/__nimi/')) return false;
     const lower = pathname.toLowerCase();
-    if (lower.includes('..') || lower.includes('%2e') || lower.includes('%2f') || pathname.includes('//') || pathname.includes('\\')) {
+    if (
+        lower.includes('%2f')
+        || lower.includes('%5c')
+        || pathname.includes('//')
+        || pathname.includes('\\')
+        || pathname.includes('\0')
+        || hasTraversalSegment(pathname)
+    ) {
         return false;
     }
     try {
         const decoded = decodeURIComponent(pathname);
-        if (decoded.includes('..') || decoded.includes('\\')) return false;
+        if (
+            decoded.includes('//')
+            || decoded.includes('\\')
+            || decoded.includes('\0')
+            || hasTraversalSegment(decoded)
+        ) {
+            return false;
+        }
     } catch {
         return false;
     }

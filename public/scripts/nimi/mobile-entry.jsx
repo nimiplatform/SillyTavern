@@ -1,14 +1,14 @@
+/* global __NIMI_APP_MOBILE_CONFIG__, __NIMI_APP_SHELL_BOOTSTRAP__ */
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMobileNimiAppSession } from '@nimiplatform/app-shell/mobile';
-import { SILLYTAVERN_MANIFEST_TUNNEL_ROUTES } from '../../../src/electron/tunnel-routes.mjs';
 import { MobileWorkspaceState } from './mobile-state.js';
 import { saveAndroidFile, saveAndroidStream, savedFileMessage } from './mobile-save.js';
 
-const MOBILE_REMOTE_ACCESS = Object.freeze({
-    mode: 'pc-app-tunnel',
-    routes: SILLYTAVERN_MANIFEST_TUNNEL_ROUTES,
-});
+const MOBILE_REMOTE_ACCESS = __NIMI_APP_SHELL_BOOTSTRAP__?.remoteAccess;
+const MOBILE_TUNNEL_ROUTES = MOBILE_REMOTE_ACCESS?.mode === 'pc-app-tunnel'
+    ? (MOBILE_REMOTE_ACCESS.routes ?? [])
+    : [];
 
 const session = createMobileNimiAppSession({
     ...__NIMI_APP_MOBILE_CONFIG__,
@@ -37,7 +37,7 @@ function Workspace({ scope, state, saveFile }) {
             // A public, already-scoped client (with DC2 tunnel) is passed once to this same-origin document.
             // No SDK method multiplexer, credentials, or mutable global client is introduced.
             child.acceptSillyMobileScope(scope, {
-                routes: SILLYTAVERN_MANIFEST_TUNNEL_ROUTES,
+                routes: MOBILE_TUNNEL_ROUTES,
                 ready: (descriptor, namespace, deliver) => {
                     if (!live()) throw new Error('The original document ended.');
                     state.bind({ target: descriptor.targetRef, namespace, view, signal: scope.signal, deliver });
