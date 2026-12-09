@@ -1,16 +1,21 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import express from 'express';
 import { build } from 'esbuild';
+import { parse as parseYaml } from 'yaml';
 import {
     DEV_SHELL_JS_PATH,
     DEV_SHELL_PRELOAD_PATH,
     buildDevInjectedHeadHtml,
+    createCoordinationMiddleware,
     createNimiLocalWebDevServer,
+    readWebDevelopment,
     resolveAppShellBrowserDir,
+    webOriginGuard,
 } from '@nimiplatform/app-tools/web';
 import { hostedWebViteConfig, packHostedWeb } from '@nimiplatform/app-tools/web/release';
 import { buildHostedWebStaticDir } from './nimi-web-bundle.mjs';
@@ -73,27 +78,26 @@ if (mode === 'release') {
     });
     console.log(`Built the static SillyTavern Web bundle (${bundleInfo.version}): ${outDir}`);
 } else {
-    const siteDir = path.join(root, '.nimi/local/web-dev-site');
-    const local = await createNimiLocalWebDevServer({ root, publicDir: siteDir });
+    const realmDevelopment = process.env.NIMI_APP_CARRIER === 'web' && process.env.NIMI_WEB_LOCAL_DEV !== '1';
+    const siteDir = path.join(root, '.nimi/local', realmDevelopment ? 'web-dev-site-realm' : 'web-dev-site');
+    const carrier = realmDevelopment
+        ? readWebDevelopment(parseYaml(manifestYaml))
+        : await createNimiLocalWebDevServer({ root, publicDir: siteDir });
     const devBootstrap = {
         ...bundleInfo.shell_bootstrap,
-        clientId: local.config.clientId,
-        realmBaseUrl: local.config.realmBaseUrl,
-        officialWebBaseUrl: local.config.officialWebBaseUrl,
-        realmEnvironmentId: local.config.realmEnvironmentId,
-        redirectUri: local.config.redirectUri,
+        ...carrier.config,
         credentialMode: 'same-origin-cookie',
-        localDev: true,
+        localDev: !realmDevelopment,
         carrier: 'hosted-web',
     };
     const devHeadHtml = buildDevInjectedHeadHtml(devBootstrap, { includeShellModule: true });
     const devBundleInfo = {
         ...bundleInfo,
-        client_id: local.config.clientId,
-        origin: new URL(local.config.redirectUri).origin,
-        redirect_uri: local.config.redirectUri,
-        official_web_url: local.config.officialWebBaseUrl,
-        realm_environment_id: local.config.realmEnvironmentId,
+        client_id: carrier.config.clientId,
+        origin: new URL(carrier.config.redirectUri).origin,
+        redirect_uri: carrier.config.redirectUri,
+        official_web_url: carrier.config.officialWebBaseUrl,
+        realm_environment_id: carrier.config.realmEnvironmentId,
         shell_bootstrap: devBootstrap,
     };
     await buildHostedWebStaticDir({
@@ -107,6 +111,24 @@ if (mode === 'release') {
     const shellDir = resolveAppShellBrowserDir(root);
     const app = express();
     app.disable('x-powered-by');
+    let server, host, port;
+    if (realmDevelopment) {
+        for (const name of ['.env.web.local', '.env.local']) {
+            const file = path.join(root, name);
+            if (existsSync(file)) process.loadEnvFile(file);
+        }
+        const { NIMI_WEB_TLS_KEY: key, NIMI_WEB_TLS_CERT: cert } = process.env;
+        if (!key || !cert) throw new Error('Configure NIMI_WEB_TLS_KEY and NIMI_WEB_TLS_CERT for Realm-backed HTTPS development.');
+        const tlsFiles = [path.resolve(root, key), path.resolve(root, cert)];
+        app.use(webOriginGuard(carrier.site), createCoordinationMiddleware(carrier.site, carrier.realm, carrier.config, root, siteDir, tlsFiles));
+        server = https.createServer({ key: readFileSync(tlsFiles[0]), cert: readFileSync(tlsFiles[1]) }, app);
+        host = process.env.NIMI_WEB_BIND_HOST || '127.0.0.1';
+        port = Number(carrier.site.port || 443);
+    } else {
+        server = http.createServer(app);
+        host = carrier.host;
+        port = carrier.port;
+    }
     app.use((req, res, next) => {
         if (!req.path.startsWith('/__nimi/') && req.path !== '/__nimi') return next();
         if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -130,7 +152,7 @@ if (mode === 'release') {
         });
         return res.end(req.method === 'HEAD' ? undefined : body);
     });
-    app.use(local.middleware);
+    if (!realmDevelopment) app.use(carrier.middleware);
     app.use((req, res, next) => {
         if (req.path === '/nimi-web-bundle.json') return res.status(404).end();
         if (/^\/(?:api\/|csrf-token$|version$|thumbnail$|css\/user\.css$|backgrounds\/|characters\/|User%20Avatars\/|assets\/|user\/(?:images|files)\/|scripts\/extensions\/third-party\/)/.test(req.path)) {
@@ -143,11 +165,10 @@ if (mode === 'release') {
         res.type('html').send(indexHtml);
     });
     app.use(express.static(siteDir, { dotfiles: 'deny', index: false }));
-    const server = http.createServer(app);
     await new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(local.port, local.host, resolve);
+        server.listen(port, host, resolve);
     });
-    console.log('SillyTavern Web:', new URL(local.config.redirectUri).origin);
+    console.log('SillyTavern Web:', new URL(carrier.config.redirectUri).origin);
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close(() => process.exit(0)));
 }
