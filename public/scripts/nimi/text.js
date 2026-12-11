@@ -24,7 +24,7 @@ async function uploadPart(part, operation) {
     if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'audio/wav', 'audio/mpeg', 'video/mp4'].includes(mimeType)) throw new Error(`This media MIME is unavailable in Nimi text input: ${mimeType}`);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     operation.guard();
-    const upload = await getNimiClient().ai.artifacts.upload(toSdkInput({ bytes, mimeType }));
+    const upload = await getNimiClient().ai.artifacts.uploadStream(toSdkOptions({ ...toSdkInput({ body: bytes, mimeType }), signal: operation.signal }));
     operation.guard();
     return { type: 'artifact-ref', artifactId: upload.artifactId, mediaType: upload.mimeType };
 }

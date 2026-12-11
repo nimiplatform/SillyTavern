@@ -27,9 +27,9 @@
     "@jimp/wasm-png": "^1.6.0",
     "@jimp/wasm-webp": "^1.6.0",
     "@mozilla/readability": "^0.6.0",
-    "@nimiplatform/app-shell": "^0.24.0-rc.32",
-    "@nimiplatform/kit": "^0.24.0-rc.32",
-    "@nimiplatform/sdk": "^0.24.0-rc.20",
+    "@nimiplatform/app-shell": "^0.25.0-rc.1",
+    "@nimiplatform/kit": "^0.25.0-rc.2",
+    "@nimiplatform/sdk": "^0.25.0-rc.1",
     "@capacitor/android": "8.6.0",
     "@capacitor/core": "8.6.0",
     "@capacitor/app": "8.1.2",
@@ -107,7 +107,7 @@
     "yauzl": "^3.2.1"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=24.24.0 <25.0.0"
   },
   "overrides": {
     "vectra": {
@@ -173,7 +173,7 @@
     "@capacitor/cli": "8.6.0",
     "@chevrotain/types": "^11.2.0",
     "@electron/packager": "^20.3.0",
-    "@nimiplatform/app-tools": "^0.16.0-rc.37",
+    "@nimiplatform/app-tools": "^0.16.0-rc.43",
     "@nimiplatform/nimi-coding": "0.7.1",
     "@tailwindcss/cli": "^4.3.3",
     "@types/archiver": "^6.0.3",
@@ -202,7 +202,7 @@
     "@types/write-file-atomic": "^4.0.3",
     "@types/yargs": "^17.0.33",
     "@types/yauzl": "^2.10.3",
-    "electron": "^45.4.1",
+    "electron": "45.7.0",
     "esbuild": "^0.28.2",
     "eslint": "^8.57.1",
     "eslint-plugin-jest": "^27.9.0",
@@ -211,6 +211,6 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3"
   },
-  "packageManager": "pnpm@10.34.7",
+  "packageManager": "pnpm@10.34.9",
   "private": true
 }

@@ -112,7 +112,7 @@ export async function generateNimiImage(prompt, negativePrompt, settings, signal
             operation.guard();
             const bytes = new Uint8Array(await blob.arrayBuffer());
             const mimeType = blob.type.split(';')[0];
-            const upload = await getNimiClient().ai.artifacts.upload(toSdkInput({ bytes, mimeType }));
+            const upload = await getNimiClient().ai.artifacts.uploadStream(toSdkOptions({ ...toSdkInput({ body: bytes, mimeType }), signal: operation.signal }));
             operation.guard();
             referenceImageArtifactId = upload.artifactId;
             const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -148,7 +148,7 @@ export async function transcribeNimiAudio(blob, { language = '', timestamps = fa
     try {
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const mimeType = (blob.type || 'audio/wav').split(';')[0];
-        const upload = await getNimiClient().ai.artifacts.upload(toSdkInput({ bytes, mimeType }));
+        const upload = await getNimiClient().ai.artifacts.uploadStream(toSdkOptions({ ...toSdkInput({ body: bytes, mimeType }), signal: operation.signal }));
         operation.guard();
         const digest = await crypto.subtle.digest('SHA-256', bytes);
         const sha256 = `sha256:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;

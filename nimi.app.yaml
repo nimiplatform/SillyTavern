@@ -246,7 +246,7 @@ metadata:
             showcase_id: harbor-letter
       zh:
         tagline: 写下一张角色卡，和故事里的人见面。
-        introduction_file: NIMI_APP.zh.md
+
         highlights:
           - id: character
             title: 让角色带着设定登场
