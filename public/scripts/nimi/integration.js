@@ -1,7 +1,7 @@
 import { chat, characters, this_chid, getCurrentChatId, eventSource, event_types, setOnlineStatus, saveChatConditional, saveSettingsDebounced } from '../../script.js';
 import { selected_group } from '../group-chats.js';
 import { oai_settings, refreshNimiContextBudget } from '../openai.js';
-import { configureScopeReader, cancelNimiWork, mountNimiConfiguration, refreshNimiConfig, getNimiSelection, getNimiModelLabel } from './platform.bundle.js';
+import { configureScopeReader, cancelNimiWork, refreshNimiConfig, getNimiSelection, getNimiModelLabel } from './platform.bundle.js';
 import { resetNimiReplay, configureNimiReceiptResolver } from './history.js';
 import { mountNimiMediaControls } from './media-controls.js';
 import { mountNimiIntegrationTools } from './integration-tools.js';
@@ -38,23 +38,30 @@ export function initNimiIntegration() {
     const panel = document.getElementById('rm_api_block');
     if (panel) {
         panel.replaceChildren();
-        const heading = document.createElement('h3'); heading.textContent = 'Nimi AI';
-        const description = document.createElement('p'); description.textContent = 'Choose the AI resources for this App. Character prompts and generation settings remain in SillyTavern.';
-        const main = document.createElement('select'); main.id = 'main_api'; main.append(new Option('Nimi chat', 'openai')); main.disabled = true;
-        const source = document.createElement('select'); source.id = 'chat_completion_source'; source.append(new Option('Nimi', 'nimi')); source.disabled = true;
-        const status = document.createElement('p'); status.id = 'nimi-ai-status'; status.className = 'online_status_text'; status.setAttribute('role', 'status');
-        const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'menu_button'; retry.textContent = 'Refresh Nimi access';
-        const config = document.createElement('div'); config.id = 'nimi-ai-config'; config.dataset.nimiScheme = 'dark';
-        const content = document.createElement('div'); content.className = 'scrollableInner';
-        panel.append(content);
-        const web = document.body.dataset.nimiWebSession === 'true';
         const zh = document.documentElement.lang.startsWith('zh');
-        if (web) {
-            description.textContent = zh ? '选择角色聊天使用的模型。角色设定与提示词仍在 SillyTavern 中编辑。' : 'Choose a model for character chats. Edit characters and prompts in SillyTavern.';
-            retry.textContent = zh ? '刷新模型状态' : 'Refresh model status';
-            main.hidden = source.hidden = true;
-        }
-        content.append(heading, description, main, source, status, retry, config);
+        const content = document.createElement('div');
+        content.className = 'scrollableInner';
+        const heading = document.createElement('h3');
+        heading.textContent = zh ? '聊天连接' : 'Chat connection';
+        // The preset editor reads both selectors when applying saved settings.
+        const main = document.createElement('select');
+        main.id = 'main_api';
+        main.append(new Option('Nimi', 'openai'));
+        const source = document.createElement('select');
+        source.id = 'chat_completion_source';
+        source.append(new Option('Nimi', 'nimi'));
+        main.hidden = source.hidden = true;
+        main.disabled = source.disabled = true;
+        const status = document.createElement('p');
+        status.id = 'nimi-ai-status';
+        status.className = 'online_status_text';
+        status.setAttribute('role', 'status');
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'menu_button';
+        retry.textContent = zh ? '刷新模型状态' : 'Refresh model status';
+        content.append(heading, main, source, status, retry);
+        panel.append(content);
         window.dispatchEvent(new Event('nimi-ui-ready'));
         mountNimiMediaControls(content);
         mountNimiIntegrationTools(content);
@@ -64,15 +71,19 @@ export function initNimiIntegration() {
                 await refreshNimiConfig();
                 const selection = getNimiSelection();
                 const ready = selection?.state === 'ready';
-                status.textContent = ready ? getNimiModelLabel() : selection?.reasons?.join(', ') || (zh ? '请选择文本生成模型后开始聊天。' : 'Choose a text model to start chatting.');
+                status.textContent = ready ? getNimiModelLabel()
+                    : zh ? '点击窗口边缘的 Nimi 按钮选择聊天模型。' : 'Choose a chat model with the Nimi button at the edge of the window.';
+                retry.hidden = ready;
                 setOnlineStatus(ready ? getNimiModelLabel() : 'no_connection');
-            } catch (error) { status.textContent = `${error.message}. Restore access in Nimi, then refresh.`; setOnlineStatus('no_connection'); }
+            } catch (error) {
+                status.textContent = error.message;
+                retry.hidden = false;
+                setOnlineStatus('no_connection');
+            }
         }
         retry.addEventListener('click', refresh);
-        mountNimiConfiguration(config, async changed => {
-            if (changed) { resetNimiReplay(chat); await saveChatConditional(); }
-            await refresh();
-        });
+        document.addEventListener('nimi:slot-change', refresh);
+        document.addEventListener('nimi:scope-change', refresh);
         if (document.body.dataset.nimiWebSession === 'true') {
             document.getElementById('API-status-top')?.addEventListener('click', refresh);
             window.addEventListener('nimi-web-scope-changed', refresh);
@@ -84,6 +95,6 @@ export function initNimiIntegration() {
     const unavailable = ['#request_token_probabilities', '#openai_show_thoughts', '#openai_reasoning_effort', '#openai_verbosity', '#openai_enable_web_search', '#openai_request_images', '#character_names_completion', '#continue_prefill'];
     for (const selector of unavailable) {
         const control = document.querySelector(selector);
-        if (control) { control.disabled = true; control.title = 'This provider control has no admitted equivalent in this Nimi workflow.'; }
+        if (control) { control.disabled = true; control.title = 'This option is unavailable for this chat connection.'; }
     }
 }

@@ -5,7 +5,7 @@ Create and organize character conversations using character cards, your Persona,
 ## Start a conversation
 
 1. On a Windows x64 or Apple silicon macOS computer, open SillyTavern from Nimi Home and keep Nimi running.
-2. Open the **Nimi** connection panel and choose the Nimi AI resources for your session: a local model running on this PC or a Cloud model you configured in Nimi.
+2. Use the **Nimi** button at the edge of the window to choose a chat model. You can also select models for images, voice and retrieval as needed.
 3. Create or import a character card, pick your Persona, and start chatting. Attach a World Info lorebook when the story needs persistent background entries.
 4. Use the chat controls to edit, continue, stop, branch, or swipe alternative replies. Export important character cards, world books, and chats through SillyTavern's built-in export controls.
 
@@ -13,9 +13,9 @@ Image generation, speech synthesis/transcription, and vector retrieval require t
 
 ## Continue in a browser
 
-Keep SillyTavern open on your PC. In the Web app, sign in with the same Nimi account, then approve the SillyTavern remote tunnel source in Nimi Home (**Remote Access**) bound to your PC SillyTavern installation. Remote access operates directly on your personal single-owner PC library.
+Keep SillyTavern open on your PC. In the Web app, sign in with the same Nimi account, then allow browser access to this installation in Nimi Home (**Remote Access**). Remote access operates directly on your personal single-owner PC library.
 
-Open the connection panel and select a text model, or apply the models already selected on your PC. Pick a character to open a chat. Edits you save in the browser appear in the same PC library. During a brief disconnect you can keep typing your draft. Reconnect before sending it. Signing out closes the workspace, so save anything you want to keep first.
+Pick a character to open a chat. Edits you save in the browser appear in the same PC library. During a brief disconnect you can keep typing your draft. Reconnect before sending it. Signing out closes the workspace, so save anything you want to keep first.
 
 Android clients also depend on the running PC library. After reconnecting to the same PC and account, continue a pending file upload explicitly.
 

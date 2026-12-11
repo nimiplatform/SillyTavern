@@ -67,5 +67,4 @@ export const {
     nimiSupports,
     refreshNimiConfig,
     requireNimiCapability,
-    mountNimiConfiguration,
 } = platform;

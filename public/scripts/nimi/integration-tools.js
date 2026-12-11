@@ -6,20 +6,20 @@ import { invokeIntegrationCall } from './integration-call.js';
 export function mountNimiIntegrationTools(container) {
     const selected = new Set(extension_settings.nimi_tool_operations || []);
     const registered = new Set();
-    const title = document.createElement('h4'); title.textContent = 'Nimi tool services';
-    const help = document.createElement('p'); help.textContent = 'Choose operations already permitted to this App in Nimi. SillyTavern executes callbacks and decides subsequent model turns.';
-    const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'menu_button'; refresh.textContent = 'Read available tool services';
+    const title = document.createElement('h4'); title.textContent = 'Chat tools';
+    const help = document.createElement('p'); help.textContent = 'Select the tools you want characters to use. Manage permissions in Nimi Home.';
+    const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'menu_button'; refresh.textContent = 'Show available tools';
     const list = document.createElement('div'); list.setAttribute('role', 'status');
     refresh.addEventListener('click', async () => {
         refresh.disabled = true;
         for (const name of registered) ToolManager.unregisterFunctionTool(name);
         registered.clear();
         list.replaceChildren();
-        list.textContent = 'Reading permitted operations…';
+        list.textContent = 'Loading tools…';
         try {
             const targets = await getNimiClient().integration.listConnections();
             list.replaceChildren();
-            if (!targets.length) list.textContent = 'No configured Nimi tool services are available.';
+            if (!targets.length) list.textContent = 'Allow access to a tool in Nimi Home, then check again.';
             for (const target of targets) for (const operation of target.operations) {
                 const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([target.targetRef, operation.name])));
                 const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 32);

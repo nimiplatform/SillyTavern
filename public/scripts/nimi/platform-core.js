@@ -16,18 +16,6 @@ export const SLOT_BY_CONTRACT = Object.freeze(
     Object.fromEntries(DECLARED_AI_SLOTS.map(slot => [slot.capabilityContract, slot.slotId])),
 );
 
-const SHELL_PILLS_HTML = `
-<div class="nimi-shell-slot-list">
-  <nimi-status-pill variant="pill"></nimi-status-pill>
-  <nimi-model-pill slot-id="main"></nimi-model-pill>
-  <nimi-model-pill slot-id="embed"></nimi-model-pill>
-  <nimi-model-pill slot-id="image"></nimi-model-pill>
-  <nimi-model-pill slot-id="speech"></nimi-model-pill>
-  <nimi-model-pill slot-id="transcribe"></nimi-model-pill>
-  <nimi-model-pill slot-id="decide"></nimi-model-pill>
-</div>
-`;
-
 export function slotIdForContract(contract = 'text.generate') {
     return SLOT_BY_CONTRACT[contract] || 'main';
 }
@@ -49,7 +37,6 @@ export function createNimiPlatform({
     let scopeReader = () => '';
     let epoch = 0;
     const operations = new Set();
-    const listeners = new Set();
 
     function initNimiDesktopShell() {
         if (isNimiWeb() || typeof document === 'undefined') return getNimiShell();
@@ -133,7 +120,7 @@ export function createNimiPlatform({
         const resource = selection?.resource;
         if (resource?.oneofKind === 'cloud') return resource.cloud.target.label;
         if (resource?.oneofKind === 'local') return resource.local.label;
-        if (resource?.oneofKind === 'external') return resource.external.target.label;
+        if (resource?.oneofKind === 'external') return resource.external.target.displayName || resource.external.target.modelName;
         return 'Nimi';
     }
 
@@ -200,11 +187,10 @@ export function createNimiPlatform({
         for (const [key, value] of nextBySlot) slotSnapshots.set(key, value);
         snapshot = mainSnapshot;
 
-        if (previousIdentity && getNimiResourceIdentity() && previousIdentity !== getNimiResourceIdentity()) {
+        if (previousIdentity && previousIdentity !== getNimiResourceIdentity()) {
             cancelNimiWork('Text resource changed');
             window.dispatchEvent(new Event('nimi-model-context-change'));
         }
-        for (const listener of listeners) listener(snapshot);
         return snapshot;
     }
 
@@ -220,35 +206,6 @@ export function createNimiPlatform({
             throw new Error(`${contract}: ${selection?.reasons?.join(', ') || 'Configure this capability in Nimi AI settings.'}`);
         }
         return selection;
-    }
-
-    function mountNimiConfiguration(element, onChanged) {
-        if (!isNimiWeb()) initNimiDesktopShell();
-        const wrapper = document.createElement('div');
-        wrapper.innerHTML = SHELL_PILLS_HTML;
-        const stopPropagation = (event) => event.stopPropagation();
-        wrapper.addEventListener('mousedown', stopPropagation);
-        wrapper.addEventListener('touchstart', stopPropagation);
-        element.replaceChildren(wrapper);
-
-        const handleSlotOrScopeChange = () => {
-            const before = getNimiResourceIdentity();
-            void refreshNimiConfig().then(() => {
-                const changed = before !== getNimiResourceIdentity();
-                if (changed) cancelNimiWork('AI configuration changed');
-                onChanged?.(changed);
-            }).catch(() => {});
-        };
-
-        document.addEventListener('nimi:slot-change', handleSlotOrScopeChange);
-        document.addEventListener('nimi:scope-change', handleSlotOrScopeChange);
-        return () => {
-            wrapper.removeEventListener('mousedown', stopPropagation);
-            wrapper.removeEventListener('touchstart', stopPropagation);
-            document.removeEventListener('nimi:slot-change', handleSlotOrScopeChange);
-            document.removeEventListener('nimi:scope-change', handleSlotOrScopeChange);
-            element.replaceChildren();
-        };
     }
 
     if (typeof window !== 'undefined') {
@@ -275,6 +232,5 @@ export function createNimiPlatform({
         nimiSupports,
         refreshNimiConfig,
         requireNimiCapability,
-        mountNimiConfiguration,
     };
 }

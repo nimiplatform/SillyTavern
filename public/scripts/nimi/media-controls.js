@@ -21,7 +21,7 @@ export function mountNimiMediaControls(container) {
             const result = await transcribeNimiAudio(file.files[0], { language: language.value, timestamps: timing.checked });
             assertNimiScope(scope);
             const transcript = result.job.transcription;
-            if (!transcript) throw new Error('The completed Job has no typed transcription.');
+            if (!transcript) throw new Error('No transcript was returned.');
             output.replaceChildren();
             const text = document.createElement('p'); text.textContent = transcript.status === 'no-speech' ? 'No speech detected.' : transcript.text;
             const info = document.createElement('p'); info.textContent = `Reported language: ${transcript.language || 'not reported'}. ${transcript.words.length} reported word times.`;
@@ -38,7 +38,7 @@ export function mountNimiMediaControls(container) {
         } catch (error) { output.textContent = error.message; } finally { run.disabled = false; }
     });
     section.append(title, file, language, timingLabel, run, output);
-    const libraryTitle = document.createElement('h4'); libraryTitle.textContent = 'Saved media and Jobs';
+    const libraryTitle = document.createElement('h4'); libraryTitle.textContent = 'Media history';
     const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'menu_button'; refresh.textContent = 'Open saved results';
     const library = document.createElement('div');
     refresh.addEventListener('click', async () => {
@@ -83,10 +83,10 @@ export function mountNimiMediaControls(container) {
                     }
                 }
                 if (record.purpose !== 'text-failure' && record.status !== 'completed' && (record.job?.jobId || record.issuedJobId || record.scenarioType === 'music-generate' && record.clientSubmissionId)) {
-                    const recover = document.createElement('button'); recover.type = 'button'; recover.className = 'menu_button'; recover.textContent = 'Observe original Job';
+                    const recover = document.createElement('button'); recover.type = 'button'; recover.className = 'menu_button'; recover.textContent = 'Check progress';
                     recover.addEventListener('click', async () => {
                         recover.disabled = true;
-                        try { await recoverNimiMediaRecord(record); refresh.click(); } catch (error) { toastr.error(error.message, 'Job could not be recovered'); } finally { recover.disabled = false; }
+                        try { await recoverNimiMediaRecord(record); refresh.click(); } catch (error) { toastr.error(error.message, 'Could not retrieve the result'); } finally { recover.disabled = false; }
                     }); row.append(recover);
                 }
                 library.append(row);
