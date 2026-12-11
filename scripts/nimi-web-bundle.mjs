@@ -106,7 +106,20 @@ function shouldPlaceUnderRelease(relativePath, ext) {
     return false;
 }
 
-export async function buildHostedWebStaticDir({ root, outDir, releaseVersion, bundleInfo, devHeadHtml = '' }) {
+export function collectHostedWebBundle(config) {
+    let bundleInfo;
+    const assets = [];
+    config.plugins[0].generateBundle.call({
+        emitFile(file) {
+            if (file.fileName === 'nimi-web-bundle.json') bundleInfo = JSON.parse(file.source);
+            else assets.push(file);
+        },
+    });
+    if (!bundleInfo) throw new Error('App Tools did not emit nimi-web-bundle.json.');
+    return { bundleInfo, assets };
+}
+
+export async function buildHostedWebStaticDir({ root, outDir, releaseVersion, bundleInfo, assets, devHeadHtml = '' }) {
     const publicDir = path.join(root, 'public');
     const releasePrefix = path.join(outDir, '_releases', releaseVersion);
     await fs.rm(outDir, { recursive: true, force: true });
@@ -160,4 +173,9 @@ export async function buildHostedWebStaticDir({ root, outDir, releaseVersion, bu
         }
     }
     await walk('');
+    for (const { fileName, source } of assets) {
+        const destination = path.join(outDir, fileName);
+        await fs.mkdir(path.dirname(destination), { recursive: true });
+        await fs.writeFile(destination, source, { flag: 'wx' });
+    }
 }

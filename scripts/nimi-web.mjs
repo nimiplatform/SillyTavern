@@ -18,7 +18,7 @@ import {
     webOriginGuard,
 } from '@nimiplatform/app-tools/web';
 import { hostedWebViteConfig, packHostedWeb } from '@nimiplatform/app-tools/web/release';
-import { buildHostedWebStaticDir } from './nimi-web-bundle.mjs';
+import { collectHostedWebBundle, buildHostedWebStaticDir } from './nimi-web-bundle.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const mode = process.argv[2];
@@ -49,17 +49,11 @@ const hosted = hostedWebViteConfig(
     'same-origin-cookie',
     mode === 'release' ? { root } : { version: pkg.version, production: false },
 );
-let bundleInfo;
-hosted.plugins[0].generateBundle.call({
-    emitFile(file) {
-        if (file.fileName === 'nimi-web-bundle.json') bundleInfo = JSON.parse(file.source);
-    },
-});
-if (!bundleInfo) throw new Error('App Tools did not emit nimi-web-bundle.json.');
+const { bundleInfo, assets } = collectHostedWebBundle(hosted);
 
 if (mode === 'release') {
     const outDir = path.join(root, 'dist-web');
-    await buildHostedWebStaticDir({ root, outDir, releaseVersion: bundleInfo.version, bundleInfo });
+    await buildHostedWebStaticDir({ root, outDir, releaseVersion: bundleInfo.version, bundleInfo, assets });
     if (process.env.NIMI_WEB_ARCHIVE) {
         const archivePath = path.resolve(root, process.env.NIMI_WEB_ARCHIVE);
         await fs.rm(archivePath, { force: true });
@@ -75,6 +69,7 @@ if (mode === 'release') {
         outDir,
         releaseVersion: bundleInfo.version,
         bundleInfo,
+        assets,
     });
     console.log(`Built the static SillyTavern Web bundle (${bundleInfo.version}): ${outDir}`);
 } else {
@@ -105,6 +100,7 @@ if (mode === 'release') {
         outDir: siteDir,
         releaseVersion: bundleInfo.version,
         bundleInfo: devBundleInfo,
+        assets,
         devHeadHtml,
     });
     const indexHtml = await fs.readFile(path.join(siteDir, 'index.html'), 'utf8');

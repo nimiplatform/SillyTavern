@@ -12,7 +12,7 @@ import { parse as parseYaml } from 'yaml';
 import { hostedWebViteConfig, packHostedWeb } from '@nimiplatform/app-tools/web/release';
 import { REMOTE_TUNNEL_STREAM_KIND, matchTunnelRoute, sanitizeTunnelRouteRule } from '@nimiplatform/kit/shell/electron/main';
 import { SILLYTAVERN_MANIFEST_TUNNEL_ROUTES, SILLYTAVERN_TUNNEL_ROUTES } from '../../src/electron/tunnel-routes.mjs';
-import { renderWebIndexHtml, renderWebLoginTemplate, rewriteReleaseModuleSpecifiers, buildHostedWebStaticDir } from '../../scripts/nimi-web-bundle.mjs';
+import { renderWebIndexHtml, renderWebLoginTemplate, rewriteReleaseModuleSpecifiers, collectHostedWebBundle, buildHostedWebStaticDir } from '../../scripts/nimi-web-bundle.mjs';
 
 async function hasLocalNimiOverrides(root) {
     const workspacePath = path.join(root, 'pnpm-workspace.yaml');
@@ -45,12 +45,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
         'same-origin-cookie',
         localOverrides ? { root, production: false } : { root },
     );
-    let bundleInfo;
-    hosted.plugins[0].generateBundle.call({
-        emitFile(file) {
-            if (file.fileName === 'nimi-web-bundle.json') bundleInfo = JSON.parse(file.source);
-        },
-    });
+    const { bundleInfo, assets } = collectHostedWebBundle(hosted);
     assert.equal(bundleInfo.format, 'nimi.web-bundle/v1');
     assert.equal(bundleInfo.app_id, 'org.nimiplatform.sillytavern');
     assert.equal(bundleInfo.slug, 'sillytavern');
@@ -131,7 +126,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
     try {
         const archive = path.join(temp, 'out.zip');
         const dir = path.join(temp, 'site');
-        await buildHostedWebStaticDir({ root, outDir: dir, releaseVersion: '1.19.8', bundleInfo });
+        await buildHostedWebStaticDir({ root, outDir: dir, releaseVersion: '1.19.8', bundleInfo, assets });
         await packHostedWeb(dir, archive, { production: false });
         const { readdir } = await import('node:fs/promises');
         const files = new Set();
