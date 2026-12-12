@@ -2067,7 +2067,7 @@ export async function init() {
 
         await renderAdditionalExpressionSettings();
         if (extension_settings.expressions.api !== EXPRESSION_API.none) extension_settings.expressions.api = EXPRESSION_API.llm;
-        $('#expression_api').empty().append(new Option('Disabled', EXPRESSION_API.none), new Option('Nimi text.decide', EXPRESSION_API.llm)).val(extension_settings.expressions.api);
+        $('#expression_api').empty().append(new Option(t`Disabled`, String(EXPRESSION_API.none)), new Option(t`Match the expression to the reply`, String(EXPRESSION_API.llm))).val(extension_settings.expressions.api);
         $('.expression_llm_prompt_block').toggle(extension_settings.expressions.api === EXPRESSION_API.llm);
         $('#expression_llm_prompt').val(extension_settings.expressions.llmPrompt ?? '');
         $('#expression_llm_prompt').on('input', function () {

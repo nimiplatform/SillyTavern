@@ -10,7 +10,7 @@ import { bindMobileWorkspace, isMobileViewRestoring, setMobileViewRestoring } fr
 // UI effects are unit stubs; this does not claim a device or Runtime journey.
 async function declarations(path, names) {
     const source = ts.createSourceFile(path, await fs.readFile(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-    return source.statements.filter(node => names.includes(node.name?.text)).map(node => node.getText(source).replace(/^export\s+/, '')).join('\n');
+    return source.statements.filter(node => (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && names.includes(node.name?.text)).map(node => node.getText(source).replace(/^export\s+/, '')).join('\n');
 }
 const characterCode = await declarations('public/script.js', ['selectCharacterById', 'getChat', 'getChatResult']);
 const groupCode = await declarations('public/scripts/group-chats.js', ['openGroupById', 'getGroupChat', 'loadGroupChat']);
@@ -86,7 +86,7 @@ test('scope ending during the read cannot apply its late result or report restor
     const { ctx, writes } = owner([header, { mes: 'late response' }]);
     const scope = new AbortController(), fetch = ctx.fetch;
     ctx.fetch = async (...args) => { const response = await fetch(...args); scope.abort(); return response; };
-    await assert.rejects(restoreMobileChat(selection, ctx, ctx, scope.signal), error => error.name === 'AbortError');
+    await assert.rejects(restoreMobileChat(selection, ctx, ctx, scope.signal), { name: 'AbortError' });
     assert.equal(ctx.chat.length, 0); assert.deepEqual(writes, []);
 });
 

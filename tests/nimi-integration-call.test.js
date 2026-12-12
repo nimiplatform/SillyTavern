@@ -38,12 +38,12 @@ test('stop during a pending read cancels without a provider supportsCancel gate'
     expect(error.unconfirmed).toBe(false);
 });
 test('an acceptance that arrives after stop is recorded and canceled without replay', async () => {
-    let accept;
-    const f = fixture({ invoke: jest.fn(() => new Promise(resolve => { accept = resolve; })),
+    const accepted = Promise.withResolvers();
+    const f = fixture({ invoke: jest.fn(() => accepted.promise),
         cancelCall: jest.fn(async () => ({ ...pending, status: 'canceled' })) });
     f.controller.abort(new DOMException('Stopped', 'AbortError'));
     expect((await f.outcome).unconfirmed).toBe(true);
-    accept(pending);
+    accepted.resolve(pending);
     await jest.advanceTimersByTimeAsync(0);
     expect(f.integration.invoke).toHaveBeenCalledTimes(1);
     expect(f.integration.cancelCall).toHaveBeenCalledWith({ callId: pending.callId });
@@ -112,6 +112,6 @@ test('ending the captured mobile scope keeps the original accepted call and conv
         expect(() => bindMobileWorkspace({}, new AbortController().signal)).toThrow('cannot be rebound');
     } finally {
         if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
-        else delete globalThis.document;
+        else Reflect.deleteProperty(globalThis, 'document');
     }
 });

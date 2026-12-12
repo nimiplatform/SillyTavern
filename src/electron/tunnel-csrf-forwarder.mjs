@@ -116,6 +116,7 @@ function serializeCookieJar(cookieJar) {
 }
 
 function sanitizeDownstreamResponseHeaders(rawHeaders) {
+  /** @type {import('node:http').OutgoingHttpHeaders} */
   const out = {};
   for (const [key, value] of Object.entries(rawHeaders)) {
     if (value === undefined) continue;
@@ -126,7 +127,14 @@ function sanitizeDownstreamResponseHeaders(rawHeaders) {
   return out;
 }
 
+/**
+ * @param {import('node:http').IncomingHttpHeaders} incomingHeaders
+ * @param {string} targetHost
+ * @param {{cookieHeader?: string, csrfToken?: string, contentLength?: number}} [options]
+ * @returns {import('node:http').OutgoingHttpHeaders}
+ */
 function buildUpstreamRequestHeaders(incomingHeaders, targetHost, { cookieHeader, csrfToken, contentLength } = {}) {
+  /** @type {import('node:http').OutgoingHttpHeaders} */
   const out = {};
   for (const [key, value] of Object.entries(incomingHeaders)) {
     if (value === undefined) continue;
@@ -205,6 +213,10 @@ export async function createSillyTavernTunnelCsrfForwarder({
     csrfForceRefreshPromise = null;
   }
 
+  /**
+   * @param {{method: string, pathAndQuery: string, headers: import('node:http').OutgoingHttpHeaders, bodyBuffer?: Buffer}} request
+   * @returns {Promise<import('node:http').IncomingMessage>}
+   */
   function requestUpstream({ method, pathAndQuery, headers, bodyBuffer }) {
     return new Promise((resolve, reject) => {
       if (closed) {
@@ -324,6 +336,11 @@ export async function createSillyTavernTunnelCsrfForwarder({
     }
   }
 
+  /**
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {{method: string, pathAndQuery: string, csrfTokenToUse: string, initialChunks?: Buffer[], requestEpoch: number}} request
+   */
   function pipeStreamingUpstream(req, res, { method, pathAndQuery, csrfTokenToUse, initialChunks = [], requestEpoch }) {
     const headers = buildUpstreamRequestHeaders(req.headers, targetUrl.host, {
       cookieHeader: serializeCookieJar(cookieJar),
@@ -626,7 +643,7 @@ function hasForbiddenBrowserHeader(headers) {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
       server.off('error', reject);
-      resolve();
+      resolve(undefined);
     });
   });
 
@@ -659,7 +676,7 @@ function hasForbiddenBrowserHeader(headers) {
         socket.destroy();
       }
       activeSockets.clear();
-      await new Promise((resolve) => server.close(() => resolve()));
+      await new Promise((resolve) => server.close(() => resolve(undefined)));
     },
   });
 }

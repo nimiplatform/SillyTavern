@@ -432,7 +432,7 @@ function toggleSourceControls() {
 
 async function loadSettings() {
     extension_settings.sd.source = sources.nimi;
-    $('#sd_source').empty().append(new Option('Nimi image.generate', sources.nimi));
+    $('#sd_source').empty().append(new Option('Nimi', sources.nimi));
     // Initialize settings
     if (Object.keys(extension_settings.sd).length === 0) {
         Object.assign(extension_settings.sd, defaultSettings);
@@ -2933,25 +2933,6 @@ function getRawLastMessage() {
 }
 
 /**
- * Ensure that the selected option exists in the dropdown.
- * @param {string} setting Setting key
- * @param {string} selector Dropdown selector
- * @returns {void}
- */
-function ensureSelectionExists(setting, selector) {
-    /** @type {HTMLSelectElement} */
-    const selectElement = document.querySelector(selector);
-    if (!selectElement) {
-        return;
-    }
-    const options = Array.from(selectElement.options);
-    const value = extension_settings.sd[setting];
-    if (selectElement.selectedOptions.length && !options.some(option => option.value === value)) {
-        extension_settings.sd[setting] = selectElement.selectedOptions[0].value;
-    }
-}
-
-/**
  * Generates an image based on the given trigger word.
  * @param {string} initiator The initiator of the image generation
  * @param {Record<string, object>} args Command arguments
@@ -2968,12 +2949,11 @@ async function generatePicture(initiator, args, trigger, message, callback) {
     }
 
     if (!isValidState()) {
-        toastr.warning('Image generation is not available. Check your settings and try again.');
+        window.toastr.warning(t`Choose an image model with the Nimi button at the edge of the window.`);
         return;
     }
 
-    ensureSelectionExists('sampler', '#sd_sampler');
-    ensureSelectionExists('model', '#sd_model');
+    const scope = captureNimiScope();
 
     trigger = trigger.trim();
     const generationType = getGenerationType(trigger);
@@ -3023,11 +3003,12 @@ async function generatePicture(initiator, args, trigger, message, callback) {
 
         // generate the text prompt for the image
         let prompt = await getPrompt(generationType, message, trigger, quietPrompt, combineNegatives);
-        console.log('Processed image prompt:', prompt);
+        assertNimiScope(scope);
 
         // Extension hook for prompt processing
         const eventData = { prompt, generationType, message, trigger };
         await eventSource.emit(event_types.SD_PROMPT_PROCESSING, eventData);
+        assertNimiScope(scope);
         prompt = eventData.prompt; // Allow extensions to modify the prompt
 
         if (typeof args?._abortController?.addEventListener === 'function') {
@@ -3046,8 +3027,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         // generate the image
         imagePath = await sendGenerationRequest(generationType, prompt, negativePromptPrefix, characterName, callback, initiator, abortController.signal);
     } catch (err) {
-        // Check if this was an intentional abort by user
-        if (abortController.signal.aborted) {
+        if (err.name === 'AbortError' || abortController.signal.aborted) {
             console.log('SD: Image generation aborted by user');
             toastr.info('Image generation stopped.', 'Image Generation');
             return;
@@ -3057,7 +3037,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         // errors here are most likely due to text generation failure
         // sendGenerationRequest mostly deals with its own errors
         const reason = err.error?.message || err.message || 'Unknown error';
-        const errorText = 'SD prompt text generation failed. ' + reason;
+        const errorText = t`Could not generate the image. ${reason}`;
         toastr.error(errorText, 'Image Generation');
         throw new Error(errorText);
     } finally {
@@ -3204,6 +3184,7 @@ function generateFreeModePrompt(trigger, combineNegatives) {
  * @param {string} quietPrompt - The prompt to use for the image generation.
  */
 async function generateMultimodalPrompt(generationType, quietPrompt) {
+    const scope = captureNimiScope();
     let avatarUrl;
 
     if (generationType === generationMode.USER_MULTIMODAL) {
@@ -3215,7 +3196,6 @@ async function generateMultimodalPrompt(generationType, quietPrompt) {
     }
 
     try {
-        const toast = toastr.info('Generating multimodal caption...', 'Image Generation');
         const response = await fetch(avatarUrl);
 
         if (!response.ok) {
@@ -3225,18 +3205,18 @@ async function generateMultimodalPrompt(generationType, quietPrompt) {
         const avatarBlob = await response.blob();
         const avatarBase64 = await getBase64Async(avatarBlob);
 
+        assertNimiScope(scope);
         const caption = await getMultimodalCaption(avatarBase64, quietPrompt);
-        toastr.clear(toast);
+        assertNimiScope(scope);
 
         if (!caption) {
-            throw new Error('No caption returned from the API.');
+            throw new Error(t`The avatar description was empty.`);
         }
 
         return caption;
     } catch (error) {
-        console.error(error);
-        toastr.error('Multimodal captioning failed. Please try again.', 'Image Generation');
-        throw new Error('Multimodal captioning failed.');
+        if (error.name === 'AbortError') throw error;
+        throw new Error(t`Could not describe this avatar. ${error.message}`, { cause: error });
     }
 }
 
@@ -4451,25 +4431,39 @@ export async function init() {
     });
 
     await loadSettings();
-    $('#sd_source').empty().append(new Option('Nimi image.generate', sources.nimi)).val(sources.nimi);
     const nimiOptions = document.createElement('fieldset');
-    const legend = document.createElement('legend'); legend.textContent = 'Nimi image request options'; nimiOptions.append(legend);
+    const legend = document.createElement('legend'); legend.textContent = t`Image settings`; nimiOptions.append(legend);
     extension_settings.sd.nimi_image_overrides ??= {};
-    for (const [key, name] of [['size', 'Send pixel dimensions'], ['negative', 'Send negative prompt'], ['seed', 'Send seed'], ['strength', 'Send reference strength']]) {
+    for (const [key, name] of [['size', t`Use pixel dimensions`], ['negative', t`Use negative prompt`], ['seed', t`Use seed`]]) {
         const label = document.createElement('label'); label.className = 'checkbox_label';
         const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.id = `nimi-image-override-${key}`;
         toggle.checked = extension_settings.sd.nimi_image_overrides[key] !== false;
         toggle.addEventListener('change', () => { extension_settings.sd.nimi_image_overrides[key] = toggle.checked; saveSettingsDebounced(); });
         label.append(toggle, name); nimiOptions.append(label);
     }
-    const ratioLabel = document.createElement('label'); ratioLabel.htmlFor = 'nimi-image-aspect-ratio'; ratioLabel.textContent = 'Aspect ratio (optional)';
-    const ratio = document.createElement('input'); ratio.id = 'nimi-image-aspect-ratio'; ratio.className = 'text_pole'; ratio.placeholder = 'Use resource default';
+    const ratioLabel = document.createElement('label'); ratioLabel.htmlFor = 'nimi-image-aspect-ratio'; ratioLabel.textContent = t`Aspect ratio (optional)`;
+    const ratio = document.createElement('input'); ratio.id = 'nimi-image-aspect-ratio'; ratio.className = 'text_pole'; ratio.placeholder = t`Use model default`;
     ratio.value = extension_settings.sd.nimi_aspect_ratio || '';
     ratio.addEventListener('input', () => { extension_settings.sd.nimi_aspect_ratio = ratio.value.trim(); saveSettingsDebounced(); });
-    const optionsHelp = document.createElement('p'); optionsHelp.textContent = 'Unchecked options use the Nimi resource default and retain your saved SillyTavern values. Runtime validates each submitted option.';
-    nimiOptions.append(ratioLabel, ratio, optionsHelp); document.getElementById('sd_source').after(nimiOptions);
+    const optionsHelp = document.createElement('p'); optionsHelp.textContent = t`Uncheck an option to use the model default. Your saved value stays here.`;
+    const strengthLabel = document.createElement('label');
+    strengthLabel.textContent = t`Reference strength for image edits`;
+    const strength = document.createElement('input');
+    strength.type = 'number';
+    strength.step = 'any';
+    strength.className = 'text_pole';
+    strength.placeholder = t`Use model default`;
+    strength.value = extension_settings.sd.strength ?? '';
+    strength.addEventListener('change', () => {
+        if (strength.value === '') delete extension_settings.sd.strength;
+        else extension_settings.sd.strength = strength.valueAsNumber;
+        saveSettingsDebounced();
+    });
+    strengthLabel.append(strength);
+    nimiOptions.append(ratioLabel, ratio, strengthLabel, optionsHelp);
+    document.getElementById('sd_source').after(nimiOptions);
     $('#sd_sampler, #sd_scheduler, #sd_model, #sd_vae, #sd_steps, #sd_scale, #sd_clip_skip, #sd_comfy_workflow')
-        .prop('disabled', true).attr('title', 'This backend control is not an admitted image.generate input. Configure the resource in Nimi.');
+        .prop('disabled', true).attr('title', t`This option is controlled by the image model.`);
 
     $('body').addClass('sd');
 

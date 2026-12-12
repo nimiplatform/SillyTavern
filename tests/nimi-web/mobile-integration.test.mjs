@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createContext, runInContext } from 'node:vm';
 import { buildSync } from 'esbuild';
-import { createNimiLocalAppAIConsumptionClient } from '../../node_modules/@nimiplatform/sdk/dist/core/app/local-app-runtime-platform-ai.js';
-import { createNimiLocalAppAIConfigClient } from '../../node_modules/@nimiplatform/sdk/dist/core/app/local-app-runtime-platform-ai-config.js';
+import { createNimiLocalAppAIConfigClient, createNimiLocalAppAIConsumptionClient } from '@nimiplatform/sdk/app';
 import { SILLYTAVERN_MANIFEST_TUNNEL_ROUTES } from '../../src/electron/tunnel-routes.mjs';
 import { matchesSillyTunnelRoute } from '../../public/scripts/nimi/web-runtime.js';
 
@@ -108,14 +107,36 @@ test('mobile DC2 tunnel fetch routes allowed APIs across iframe realm, blocks fo
 test('mobile configuration and scenario data pass SDK checks while original abort controls stay live', async () => {
     const controller = new AbortController();
     const reached = new Error('unit shell reached');
-    let carrierSignal;
+    const signals = [];
+    const unexpected = async () => assert.fail('Unexpected operation on the test shell');
     const aiConfig = createNimiLocalAppAIConfigClient({
+        get: unexpected,
         listOptions: async query => { assert.equal(query.kind, 'local-loadouts'); throw reached; },
         overwrite: async input => { assert.equal(input.capabilities[0].route.oneofKind, 'local'); throw reached; },
     });
     const ai = createNimiLocalAppAIConsumptionClient({
-        scenario: { execute: async (_spec, options) => { carrierSignal = options.signal; return new Promise(() => {}); } },
-        scenarioJobs: { submit: async (_spec, options) => { assert.equal(options.clientSubmissionId, 'submission-test'); throw reached; } },
+        text: { streamTurn: unexpected },
+        scenario: { execute: async (_spec, options) => {
+            assert.ok(options?.signal);
+            signals.push(options.signal);
+            return new Promise(() => {});
+        } },
+        scenarioJobs: {
+            submit: async (_spec, options) => { assert.equal(options?.clientSubmissionId, 'submission-test'); throw reached; },
+            get: unexpected, subscribe: unexpected, cancel: unexpected,
+        },
+        artifacts: {
+            read: unexpected, upload: unexpected,
+            uploadStream: async (mimeType, chunks, signal) => {
+                assert.equal(mimeType, 'audio/wav');
+                assert.equal(signal, controller.signal);
+                const bytes = [];
+                for await (const chunk of chunks) bytes.push(...chunk);
+                assert.deepEqual(bytes, [0, 128, 255]);
+                throw reached;
+            },
+        },
+        voiceAssets: { delete: unexpected, list: unexpected },
     });
     const context = createContext({ ai, aiConfig, structuredClone, signal: controller.signal,
         document: { getElementById: () => ({}) } });
@@ -126,12 +147,17 @@ test('mobile configuration and scenario data pass SDK checks while original abor
     await assert.rejects(runInContext("aiConfig.overwrite(bridge.toSdkInput({ expectedRevision: '1', capabilities: [{ capabilityContract: 'text.generate', requiredFeatures: [], route: { oneofKind: 'local', local: {} } }] }))", context), error => error === reached);
     await assert.rejects(runInContext("ai.scenarioJobs.submit(bridge.toSdkInput({ type: 'speech-transcribe', mimeType: 'audio/wav', language: 'en', prompt: '', responseFormat: '', inputs: [{ role: 'source', ref: { artifactId: 'artifact-1' }, mediaKind: 'audio' }] }), bridge.toSdkInput({ clientSubmissionId: 'submission-test', selection: { slotId: 'transcribe' } }))", context), error => error === reached);
     assert.equal(runInContext('bridge.toSdkOptions({ signal }).signal === signal', context), true);
+    await assert.rejects(runInContext(`
+        ai.artifacts.uploadStream(bridge.toSdkOptions({
+            ...bridge.toSdkInput({ mimeType: 'audio/wav', body: new Uint8Array([0, 128, 255]) }), signal,
+        }))
+    `, context), error => error === reached);
     const pending = runInContext("ai.scenario.execute(bridge.toSdkInput({ type: 'text-embed', inputs: ['test'], purpose: 'retrieval-query' }), bridge.toSdkOptions({ signal, timeoutMs: 1000 }))", context);
-    const rejected = assert.rejects(pending, error => error.reasonCode === 'OPERATION_ABORTED');
+    const rejected = assert.rejects(pending, { reasonCode: 'OPERATION_ABORTED' });
     await new Promise(resolve => setImmediate(resolve));
-    assert.ok(carrierSignal);
+    assert.equal(signals.length, 1);
     controller.abort();
-    assert.equal(carrierSignal.aborted, true);
+    assert.equal(signals[0].aborted, true);
     await rejected;
 });
 

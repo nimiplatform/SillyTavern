@@ -6,9 +6,6 @@ import {
     getNimiShell,
 } from '@nimiplatform/app-shell/runtime';
 import {
-    CAPABILITIES,
-    SLOT_BY_CONTRACT,
-    DECLARED_AI_SLOTS,
     slotIdForContract,
     createNimiLocalAppTextModel,
     planAppAiChatReplay,
@@ -43,9 +40,6 @@ const platform = createNimiPlatform({
 });
 
 export {
-    CAPABILITIES,
-    SLOT_BY_CONTRACT,
-    DECLARED_AI_SLOTS,
     slotIdForContract,
     createNimiLocalAppTextModel,
     planAppAiChatReplay,

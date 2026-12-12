@@ -107,16 +107,14 @@ function shouldPlaceUnderRelease(relativePath, ext) {
 }
 
 export function collectHostedWebBundle(config) {
-    let bundleInfo;
     const assets = [];
     config.plugins[0].generateBundle.call({
-        emitFile(file) {
-            if (file.fileName === 'nimi-web-bundle.json') bundleInfo = JSON.parse(file.source);
-            else assets.push(file);
-        },
+        emitFile(file) { assets.push(file); },
     });
-    if (!bundleInfo) throw new Error('App Tools did not emit nimi-web-bundle.json.');
-    return { bundleInfo, assets };
+    const index = assets.findIndex(file => file.fileName === 'nimi-web-bundle.json');
+    if (index === -1) throw new Error('App Tools did not emit nimi-web-bundle.json.');
+    const [manifest] = assets.splice(index, 1);
+    return { bundleInfo: JSON.parse(manifest.source), assets };
 }
 
 export async function buildHostedWebStaticDir({ root, outDir, releaseVersion, bundleInfo, assets, devHeadHtml = '' }) {

@@ -73,3 +73,8 @@ test('imported chat messages without receipt IDs never match an unrelated swipe'
     assert.equal(resolveNimiReceipt({ mes: 'Imported line' }), null);
     assert.equal(resolveNimiReceipt({ nimiReceiptId: previous.id }), previous);
 });
+
+test('missing speech selection points to the declared voice control at the window edge', async t => {
+    const app = platform(t, async () => ({ effectiveSelections: [] }));
+    await assert.rejects(app.requireNimiCapability('audio.synthesize'), /Text-to-Speech.+Nimi button/);
+});

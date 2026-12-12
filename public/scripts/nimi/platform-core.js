@@ -11,16 +11,16 @@ import { planAppAiChatReplay } from '@nimiplatform/kit/features/chat/runtime';
 /** @type {import('@nimiplatform/app-shell').NimiShellBootstrap | undefined} */
 const SHELL_BOOTSTRAP = typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== 'undefined' ? __NIMI_APP_SHELL_BOOTSTRAP__ : undefined;
 export const APP_ID = SHELL_BOOTSTRAP?.appId ?? '';
-export const DECLARED_AI_SLOTS = Object.freeze([...(SHELL_BOOTSTRAP?.aiSlots ?? [])]);
-export const CAPABILITIES = DECLARED_AI_SLOTS.map(slot => slot.capabilityContract);
-export const SLOT_BY_CONTRACT = Object.freeze(
-    Object.fromEntries(DECLARED_AI_SLOTS.map(slot => [slot.capabilityContract, slot.slotId])),
-);
+const DECLARED_AI_SLOTS = SHELL_BOOTSTRAP?.aiSlots ?? [];
+
+function slotForContract(contract) {
+    const slot = DECLARED_AI_SLOTS.find(item => item.capabilityContract === contract);
+    if (!slot) throw new Error(`No model slot is declared for ${contract}.`);
+    return slot;
+}
 
 export function slotIdForContract(contract = 'text.generate') {
-    const slotId = SLOT_BY_CONTRACT[contract];
-    if (!slotId) throw new Error(`No model slot is declared for ${contract}.`);
-    return slotId;
+    return slotForContract(contract).slotId;
 }
 
 export { createNimiLocalAppTextModel, planAppAiChatReplay };
@@ -187,7 +187,11 @@ export function createNimiPlatform({
         await refreshNimiConfig(contract);
         const selection = getNimiSelection(contract);
         if (selection?.state !== 'ready') {
-            throw new Error(`${contract}: ${selection?.reasons?.join(', ') || 'Configure this capability in Nimi AI settings.'}`);
+            const slot = slotForContract(contract);
+            const message = globalThis.document?.documentElement.lang.startsWith('zh')
+                ? `请点击窗口边缘的 Nimi 按钮，为「${slot.label}」选择可用模型。`
+                : `Choose a model for ${slot.label} with the Nimi button at the edge of the window.`;
+            throw new Error(message, { cause: selection?.reasons });
         }
         return selection;
     }

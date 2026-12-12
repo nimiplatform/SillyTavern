@@ -1,8 +1,8 @@
 import { webcrypto } from 'node:crypto';
-import { attachReceipt, attachCandidateReceipts, resultReceipt, resetNimiReplay, restoreTurnItems } from '../public/scripts/nimi/history.js';
+import { bindNimiReceipt, attachReceipt, attachCandidateReceipts, resultReceipt, resetNimiReplay, restoreTurnItems } from '../public/scripts/nimi/history.js';
 import { toNimiMessages, requireCompleteText, combineInitialSystemParagraphs, assertUserHistoryRetained } from '../public/scripts/nimi/model-input.js';
 
-globalThis.crypto = webcrypto;
+Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
 const carrier = byte => ({ type: 'reasoning-continuity', carrier: { kind: 'test.opaque', version: 1, payload: new Uint8Array([byte, 0, 255]) } });
 function receipt(text, byte = 1) { return resultReceipt({ text, finishReason: 'stop', outputItems: [{ type: 'text', text }, carrier(byte)] }, 'resource', { epoch: 1, key: 'chat' }); }
 
@@ -76,4 +76,13 @@ test('preserves canonical tool/result IDs, order, null result and error', async 
 test('incomplete tools and malformed opaque bytes fail closed', () => {
     expect(() => requireCompleteText({ text: '', finishReason: 'length', outputItems: [{ type: 'tool-call', toolCall: { id: 'a' } }] })).toThrow();
     expect(() => restoreTurnItems([{ type: 'output', output: { type: 'reasoning-continuity', carrier: { payload: [-1] } } }])).toThrow();
+});
+
+test('a bound receipt stays out of serialized prompt fields', () => {
+    const message = { content: 'hello', nimi: undefined };
+    const result = receipt('hello');
+    bindNimiReceipt(message, result);
+    expect(message.nimi).toBe(result);
+    expect(Object.keys(message)).toEqual(['content']);
+    expect(JSON.parse(JSON.stringify(message))).toEqual({ content: 'hello' });
 });

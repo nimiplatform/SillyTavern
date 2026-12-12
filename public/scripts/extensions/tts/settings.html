@@ -7,12 +7,12 @@
         <div class="inline-drawer-content">
             <div id="tts_status">
             </div>
-            <span data-i18n="Select TTS Provider">Select TTS Provider</span>
-            <br>
             <div class="tts_block">
-                <select id="tts_provider" class="flex1">
-                </select>
-                <input id="tts_refresh" data-i18n="[value]tts_refresh" class="menu_button" type="submit" value="Reload" />
+                <label id="tts_provider_label" hidden>
+                    <span data-i18n="Select TTS Provider">Select TTS Provider</span>
+                    <select id="tts_provider" class="flex1"></select>
+                </label>
+                <button id="tts_refresh" data-i18n="Refresh voices" class="menu_button" type="button">Refresh voices</button>
             </div>
             <div>
                 <label class="checkbox_label" for="tts_enabled">

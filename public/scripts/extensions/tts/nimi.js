@@ -1,8 +1,9 @@
 import { synthesizeNimiSpeech } from '../../nimi/media.js';
-import { getNimiClient, requireNimiCapability, captureNimiScope, assertNimiScope } from '../../nimi/platform.bundle.js';
+import { getNimiClient, requireNimiCapability, slotIdForContract, captureNimiScope, assertNimiScope } from '../../nimi/platform.bundle.js';
 import { splitRecursive } from '../../utils.js';
-import { Popup } from '../../popup.js';
-import { saveTtsProviderSettings } from './index.js';
+import { Popup, POPUP_TYPE } from '../../popup.js';
+import { t } from '../../i18n.js';
+import { initVoiceMap, saveTtsProviderSettings } from './index.js';
 
 export class NimiTtsProvider {
     separator = ' . ';
@@ -11,13 +12,10 @@ export class NimiTtsProvider {
     controller = new AbortController();
     audioElement = document.createElement('audio');
     get settingsHtml() {
-        return `<p>Use this App's Nimi speech resource. Voice choices belong to that resource.</p>
-            <p id="nimi-tts-status" role="status"></p>
-            <label for="nimi-tts-language">Language hint</label><input id="nimi-tts-language" class="text_pole" />
-            <label for="nimi-tts-speed">Speed</label><input id="nimi-tts-speed" class="text_pole" type="number" min="0.25" max="4" step="0.05" />
-            <label for="nimi-tts-format">Audio format</label><select id="nimi-tts-format"><option value="mp3">MP3</option><option value="wav">WAV</option></select>
-            <p>Runtime validates speed and format against the selected resource.</p>
-            <button id="nimi-voice-assets" type="button" class="menu_button">Manage voice assets</button>`;
+        return `<label for="nimi-tts-language" data-i18n="Language hint">Language hint</label><input id="nimi-tts-language" class="text_pole" />
+            <label for="nimi-tts-speed" data-i18n="Speed">Speed</label><input id="nimi-tts-speed" class="text_pole" type="number" min="0.25" max="4" step="0.05" />
+            <label for="nimi-tts-format" data-i18n="Audio format">Audio format</label><select id="nimi-tts-format"><option value="mp3">MP3</option><option value="wav">WAV</option></select>
+            <button id="nimi-voice-assets" type="button" class="menu_button" data-i18n="Manage saved voices">Manage saved voices</button>`;
     }
     async loadSettings(settings) {
         this.settings = { ...this.settings, ...settings };
@@ -30,35 +28,39 @@ export class NimiTtsProvider {
             this.settings.audioFormat = String($('#nimi-tts-format').val());
             saveTtsProviderSettings();
         });
-        $('#nimi-voice-assets').on('click', () => this.manageVoiceAssets());
-        try { await this.fetchTtsVoiceObjects(); } catch (error) { $('#nimi-tts-status').text(error.message); }
+        $('#nimi-voice-assets').on('click', () => this.manageVoiceAssets().catch(error => {
+            $('#tts_status').text(error.message);
+        }));
     }
-    async checkReady() { await requireNimiCapability('audio.synthesize'); }
-    async onRefreshClick() { this.voices = []; return this.fetchTtsVoiceObjects(); }
-    async fetchVoiceAssets() {
+    async fetchVoiceAssets(scope) {
+        const client = getNimiClient();
         const assets = [];
         let pageToken = '';
         do {
-            const page = await getNimiClient().ai.voiceAssets.list({ pageSize: 100, pageToken });
+            const page = await client.ai.voiceAssets.list({ pageSize: 100, pageToken });
+            assertNimiScope(scope);
             assets.push(...page.assets); pageToken = page.nextPageToken;
         } while (pageToken);
         return assets;
     }
     async fetchTtsVoiceObjects() {
-        await this.checkReady();
-        const presets = await getNimiClient().aiConfig.listOptions({ kind: 'preset-voices' });
-        const assets = await this.fetchVoiceAssets();
+        const scope = captureNimiScope();
+        this.voices = [];
+        await requireNimiCapability('audio.synthesize');
+        assertNimiScope(scope);
+        const presets = await getNimiClient().aiConfig.listOptions({ kind: 'preset-voices', slotId: slotIdForContract('audio.synthesize') });
+        assertNimiScope(scope);
+        const assets = await this.fetchVoiceAssets(scope);
         this.voices = [
-            ...presets.options.map(voice => ({ name: voice.name, voice_id: `preset:${voice.voiceId}`, lang: voice.supportedLangs[0] || '', preview_url: false })),
-            ...assets.filter(asset => asset.status === 'active').map(asset => ({ name: `Voice asset ${asset.voiceAssetId}`, voice_id: `asset:${asset.voiceAssetId}`, lang: '', preview_url: false })),
+            ...presets.options.map(voice => ({ name: voice.name, voice_id: `preset:${voice.voiceId}`, lang: voice.supportedLangs[0] || '' })),
+            ...assets.filter(asset => asset.status === 'active').map(asset => ({ name: `Voice asset ${asset.voiceAssetId}`, voice_id: `asset:${asset.voiceAssetId}`, lang: '' })),
         ];
-        $('#nimi-tts-status').text(`${this.voices.length} voices available.`);
         return this.voices;
     }
     async getVoice(name) {
         if (!this.voices.length) await this.fetchTtsVoiceObjects();
         const voice = this.voices.find(voice => voice.name === name || voice.voice_id === name);
-        if (!voice) throw new Error('This character voice is unavailable. Refresh voices and choose a current Nimi voice.');
+        if (!voice) throw new Error(t`Refresh the list and choose another voice for this character.`);
         return voice;
     }
     async* generateTts(text, voiceId) {
@@ -72,43 +74,60 @@ export class NimiTtsProvider {
             const record = await synthesizeNimiSpeech(chunk, voiceId, this.settings, signal);
             assertNimiScope(scope);
             const asset = record.assets.find(asset => asset.mimeType.startsWith('audio/'));
-            if (!asset) throw new Error('Nimi completed without a playable speech artifact.');
+            if (!asset) throw new Error(t`No playable speech was returned.`);
             const response = await fetch(asset.url, { signal });
-            if (!response.ok) throw new Error('Saved Nimi speech could not be opened.');
-            response.nimiMedia = record;
-            yield response;
+            if (!response.ok) throw new Error(t`The saved recording could not be opened.`);
+            yield Object.assign(response, { nimiMedia: record });
         }
     }
     async previewTtsVoice(voiceId) {
-        const record = await synthesizeNimiSpeech('This is a preview of the selected voice.', voiceId, this.settings, this.controller.signal);
+        const scope = captureNimiScope();
+        const record = await synthesizeNimiSpeech(t`This is how the character will sound.`, voiceId, this.settings, this.controller.signal);
+        assertNimiScope(scope);
         const asset = record.assets.find(asset => asset.mimeType.startsWith('audio/'));
-        if (!asset) throw new Error('No voice preview audio was returned.');
+        if (!asset) throw new Error(t`No voice preview audio was returned.`);
         this.audioElement.src = asset.url;
         await this.audioElement.play();
     }
     cancel() { this.controller.abort(); this.controller = new AbortController(); this.audioElement.pause(); }
     dispose() { this.cancel(); }
     async manageVoiceAssets() {
+        const scope = captureNimiScope();
+        const assets = await this.fetchVoiceAssets(scope);
         const container = document.createElement('div');
-        const assets = await this.fetchVoiceAssets();
-        if (!assets.length) container.textContent = 'No voice assets owned by this App.';
+        const heading = document.createElement('h3');
+        heading.textContent = t`Saved voices`;
+        container.append(heading);
+        if (!assets.length) container.append(t`No saved voices yet.`);
         for (const asset of assets) {
             const row = document.createElement('div');
-            const label = document.createElement('span'); label.textContent = `${asset.voiceAssetId} · ${asset.status}`;
-            const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'menu_button'; remove.textContent = 'Delete';
+            const label = document.createElement('span');
+            label.textContent = `${asset.voiceAssetId} · ${asset.status}`;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'menu_button';
+            remove.textContent = t`Delete`;
             remove.disabled = asset.status === 'deleted';
             remove.addEventListener('click', async () => {
-                if (!await Popup.show.confirm('Delete voice asset', `Delete ${asset.voiceAssetId} from Nimi? Saved audio files remain available.`)) return;
+                const prompt = document.createElement('p');
+                prompt.textContent = t`Delete voice ${asset.voiceAssetId}? Saved audio files will still play.`;
+                if (!await new Popup(prompt, POPUP_TYPE.CONFIRM).show()) return;
                 remove.disabled = true;
                 try {
-                    const result = await getNimiClient().ai.voiceAssets.delete(asset.voiceAssetId);
-                    if (!result.deleted) throw new Error('Nimi did not confirm deletion.');
-                    label.textContent = `${asset.voiceAssetId} · deleted`;
-                    this.voices = this.voices.filter(voice => voice.voice_id !== `asset:${asset.voiceAssetId}`);
-                } catch (error) { remove.disabled = false; toastr.error(error.message, 'Voice deletion failed'); }
+                    assertNimiScope(scope);
+                    await getNimiClient().ai.voiceAssets.delete(asset.voiceAssetId);
+                } catch (error) {
+                    remove.disabled = false;
+                    window.toastr.error(error.message, t`Voice deletion failed`);
+                    return;
+                }
+                label.textContent = t`Deleted`;
+                this.voices = this.voices.filter(voice => voice.voice_id !== `asset:${asset.voiceAssetId}`);
+                await initVoiceMap();
             });
-            row.append(label, remove); container.append(row);
+            row.append(label, remove);
+            container.append(row);
         }
-        await Popup.show.text('Nimi voice assets', container);
+        await new Popup(container, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true }).show();
     }
 }

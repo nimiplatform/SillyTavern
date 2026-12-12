@@ -215,7 +215,7 @@ async function installProductionDependencies(projectRoot) {
     child.once('error', reject);
     child.once('exit', (code, signal) => {
       if (code === 0) {
-        resolve();
+        resolve(undefined);
         return;
       }
       reject(new Error(`pnpm production dependency staging failed (${signal || `exit ${String(code)}`}).`));

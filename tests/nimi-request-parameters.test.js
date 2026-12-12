@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import { nimiRequestParameters, readNimiParameterOverrides } from '../public/scripts/nimi/request-parameters.js';
 
 test('fresh defaults retain slider values without imposing inference overrides', () => {
-    const settings = JSON.parse(fs.readFileSync(new URL('../default/content/settings.json', import.meta.url))).oai_settings;
+    const settings = JSON.parse(fs.readFileSync(new URL('../default/content/settings.json', import.meta.url), 'utf8')).oai_settings;
     expect(settings.temp_openai).toBe(1);
     expect(settings.openai_max_tokens).toBe(300);
     expect(nimiRequestParameters(settings)).toEqual({});
-    const preset = JSON.parse(fs.readFileSync(new URL('../default/content/presets/openai/Default.json', import.meta.url)));
+    const preset = JSON.parse(fs.readFileSync(new URL('../default/content/presets/openai/Default.json', import.meta.url), 'utf8'));
     expect(Object.values(readNimiParameterOverrides(preset, { preset: true })).every(value => value === false)).toBe(true);
 });
 

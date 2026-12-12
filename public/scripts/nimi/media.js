@@ -140,7 +140,7 @@ export async function generateNimiImage(prompt, negativePrompt, settings, signal
                 ? { inputs: [{ role: 'reference', ref: { artifactId: referenceImageArtifactId }, mediaKind: 'image' }] }
                 : {}),
             ...(overrides.seed !== false && settings.seed >= 0 ? { seed: Number(settings.seed) } : {}),
-            ...(overrides.strength !== false && referenceUrl && Number.isFinite(settings.strength) ? { strength: settings.strength } : {}),
+            ...(referenceUrl && Number.isFinite(settings.strength) ? { strength: settings.strength } : {}),
         }, { signal: operation.signal, inputAssets });
     } finally { operation.end(); }
 }

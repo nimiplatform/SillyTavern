@@ -26,7 +26,7 @@ if (!['dev', 'build', 'release'].includes(mode)) throw new Error('Expected dev, 
 await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(root, 'scripts/nimi-build-renderer.mjs')], { cwd: root, stdio: 'inherit', windowsHide: true });
     child.once('error', reject);
-    child.once('exit', code => (code === 0 ? resolve() : reject(new Error('The original renderer build failed.'))));
+    child.once('exit', code => (code === 0 ? resolve(undefined) : reject(new Error('The original renderer build failed.'))));
 });
 await build({
     entryPoints: [path.join(root, 'public/scripts/nimi/web-entry.jsx')],
@@ -42,7 +42,6 @@ await build({
 const manifestYaml = readFileSync(path.join(root, 'nimi.app.yaml'), 'utf8');
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 // Release mode passes `{ root }` so app-tools enforces `assertPublishedNimiDependencies`.
-// Dev/build modes pass `{ version }` so local `.tgz` overrides work while preserving the exact bundle schema.
 const hosted = hostedWebViteConfig(
     manifestYaml,
     process.env,
@@ -108,7 +107,7 @@ if (mode === 'release') {
     const app = express();
     app.disable('x-powered-by');
     let server, host, port;
-    if (realmDevelopment) {
+    if ('site' in carrier) {
         for (const name of ['.env.web.local', '.env.local']) {
             const file = path.join(root, name);
             if (existsSync(file)) process.loadEnvFile(file);
@@ -148,7 +147,7 @@ if (mode === 'release') {
         });
         return res.end(req.method === 'HEAD' ? undefined : body);
     });
-    if (!realmDevelopment) app.use(carrier.middleware);
+    if ('middleware' in carrier) app.use(carrier.middleware);
     app.use((req, res, next) => {
         if (req.path === '/nimi-web-bundle.json') return res.status(404).end();
         if (/^\/(?:api\/|csrf-token$|version$|thumbnail$|css\/user\.css$|backgrounds\/|characters\/|User%20Avatars\/|assets\/|user\/(?:images|files)\/|scripts\/extensions\/third-party\/)/.test(req.path)) {
@@ -163,7 +162,7 @@ if (mode === 'release') {
     app.use(express.static(siteDir, { dotfiles: 'deny', index: false }));
     await new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(port, host, resolve);
+        server.listen(port, host, () => resolve(undefined));
     });
     console.log('SillyTavern Web:', new URL(carrier.config.redirectUri).origin);
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close(() => process.exit(0)));

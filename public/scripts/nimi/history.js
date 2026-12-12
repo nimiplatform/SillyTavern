@@ -6,7 +6,7 @@ export function resolveNimiReceipt(message) {
     return message.nimi || (message.nimiReceiptId ? receiptResolver(message.nimiReceiptId) : null);
 }
 export function bindNimiReceipt(message, receipt) {
-    if (receipt) Object.defineProperty(message, 'nimi', { value: receipt, writable: true, configurable: true });
+    if (receipt) Object.defineProperty(message, 'nimi', { value: receipt, enumerable: false, writable: true, configurable: true });
 }
 export function serializeNimi(value) {
     return JSON.parse(JSON.stringify(value, (_key, item) => ArrayBuffer.isView(item) && Object.prototype.toString.call(item) === '[object Uint8Array]' ? Array.from(/** @type {Uint8Array} */ (item)) : item));
@@ -23,6 +23,7 @@ export function restoreTurnItems(items) {
         return { ...item, output: { ...item.output, carrier: { ...item.output.carrier, payload: new Uint8Array(payload) } } };
     });
 }
+/** @typedef {ReturnType<typeof resultReceipt>} NimiReceipt */
 export function resultReceipt(result, resourceIdentity, scope) {
     const outputItems = result.outputItems || [];
     return { schema: 1, id: crypto.randomUUID(), status: 'completed', scope, resourceIdentity,

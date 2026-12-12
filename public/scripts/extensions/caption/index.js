@@ -16,58 +16,6 @@ const MODULE_NAME = 'caption';
 
 const PROMPT_DEFAULT = 'What\'s in this image?';
 const TEMPLATE_DEFAULT = '[{{user}} sends {{char}} a picture that contains: {{caption}}]';
-const GOOGLE_MODEL_MIGRATIONS = new Map([
-    ['gemini-3.1-flash-lite-preview', 'gemini-3.1-flash-lite'],
-    ['gemini-3.1-flash-image-preview', 'gemini-3.1-flash-image'],
-    ['gemini-3-pro-image-preview', 'gemini-3-pro-image'],
-]);
-
-/**
- * Migrates old extension settings to the new format.
- * Must keep this function for compatibility with old settings.
- */
-function migrateSettings() {
-    if (extension_settings.caption.local !== undefined) {
-        extension_settings.caption.source = extension_settings.caption.local ? 'local' : 'extras';
-    }
-
-    delete extension_settings.caption.local;
-
-    if (!extension_settings.caption.source) {
-        extension_settings.caption.source = 'extras';
-    }
-
-    if (extension_settings.caption.source === 'openai') {
-        extension_settings.caption.source = 'multimodal';
-        extension_settings.caption.multimodal_api = 'openai';
-        extension_settings.caption.multimodal_model = 'gpt-5.6-luna';
-    }
-
-    if (['google', 'vertexai'].includes(extension_settings.caption.multimodal_api)) {
-        extension_settings.caption.multimodal_model = GOOGLE_MODEL_MIGRATIONS.get(extension_settings.caption.multimodal_model)
-            ?? extension_settings.caption.multimodal_model;
-    }
-
-    if (!extension_settings.caption.multimodal_api) {
-        extension_settings.caption.multimodal_api = 'openai';
-    }
-
-    if (!extension_settings.caption.multimodal_model) {
-        extension_settings.caption.multimodal_model = 'gpt-5.6-luna';
-    }
-
-    if (!extension_settings.caption.prompt) {
-        extension_settings.caption.prompt = PROMPT_DEFAULT;
-    }
-
-    if (!extension_settings.caption.template) {
-        extension_settings.caption.template = TEMPLATE_DEFAULT;
-    }
-
-    if (!extension_settings.caption.show_in_chat) {
-        extension_settings.caption.show_in_chat = false;
-    }
-}
 
 /**
  * Sets an image icon for the send button.
@@ -158,15 +106,15 @@ async function captionExistingMessage(message, mediaIndex) {
     const result = await getCaptionForFile(file, null, true);
     const caption = result.caption;
     assertNimiScope(scope);
-    message.extra.nimi_caption ??= {};
-    message.extra.nimi_caption[mediaIndex] = result.nimiMedia;
-
     if (!caption) {
         console.warn('Failed to generate a caption for the image.');
         return;
     }
 
     const wrappedCaption = await wrapCaptionTemplate(caption);
+    assertNimiScope(scope);
+    message.extra.nimi_caption ??= {};
+    message.extra.nimi_caption[mediaIndex] = result.nimiMedia;
 
     const messageText = String(message.mes).trim();
 
@@ -229,19 +177,10 @@ async function sendCaptionedMessage(caption, image, mimeType, nimiMedia, scope) 
 }
 
 /**
- * Generates a caption for an image using a selected source.
- * @param {string} base64Img Base64 encoded image without the data:image/...;base64, prefix
- * @param {string} fileData Base64 encoded image with the data:image/...;base64, prefix
- * @param {string} externalPrompt Caption prompt
- * @returns {Promise<{caption: string}>} Generated caption
- */
-async function doCaptionRequest(base64Img, fileData, externalPrompt) { return captionMultimodal(fileData, externalPrompt); }
-
-/**
  * Generates a caption for an image using a multimodal model.
  * @param {string} base64Img Base64 encoded image with the data:image/...;base64, prefix
  * @param {string} externalPrompt Caption prompt
- * @returns {Promise<{caption: string}>} Generated caption
+ * @returns {ReturnType<typeof captionNimiMedia>} Generated caption and saved media record
  */
 async function captionMultimodal(base64Img, externalPrompt) {
     let prompt = externalPrompt || extension_settings.caption.prompt || PROMPT_DEFAULT;
@@ -289,7 +228,7 @@ async function onSelectImage(e, prompt, quiet) {
  * @param {File} file Input file
  * @param {string} prompt Caption prompt
  * @param {boolean} quiet Suppresses sending a message
- * @returns {Promise<string>} Generated caption
+ * @returns {Promise<{caption: string, nimiMedia?: Awaited<ReturnType<typeof captionNimiMedia>>['nimiMedia']}>}
  */
 async function getCaptionForFile(file, prompt, quiet) {
     const scope = captureNimiScope();
@@ -303,7 +242,7 @@ async function getCaptionForFile(file, prompt, quiet) {
         const fileData = await getBase64Async(await ensureImageFormatSupported(file));
         const extension = getFileExtension(file);
         const base64Data = fileData.split(',')[1];
-        const result = await doCaptionRequest(base64Data, fileData, prompt);
+        const result = await captionMultimodal(fileData, prompt);
         const { caption, nimiMedia } = result;
         assertNimiScope(scope);
         if (!quiet) {
@@ -410,10 +349,6 @@ export async function init() {
         imgForm.hidden = true;
         $('#form_sheld').append(imgForm);
     }
-    function switchMultimodalBlocks() {
-        $('#caption_multimodal_block').hide();
-        $('#caption_prompt_block').show();
-    }
     async function addSettings() {
         const html = await renderExtensionTemplateAsync('caption', 'settings', { TEMPLATE_DEFAULT, PROMPT_DEFAULT });
         $('#caption_container').append(html);
@@ -423,37 +358,19 @@ export async function init() {
     addPictureSendForm();
     addSendPictureButton();
     setImageIcon();
-    migrateSettings();
-    await switchMultimodalBlocks();
 
     $('#caption_refine_mode').prop('checked', !!(extension_settings.caption.refine_mode));
-    $('#caption_allow_reverse_proxy').prop('checked', !!(extension_settings.caption.allow_reverse_proxy));
     $('#caption_prompt_ask').prop('checked', !!(extension_settings.caption.prompt_ask));
     $('#caption_auto_mode').prop('checked', !!(extension_settings.caption.auto_mode));
-    extension_settings.caption.source = 'multimodal';
-    extension_settings.caption.multimodal_api = 'nimi';
-    $('#caption_source').empty().append(new Option('Nimi media description', 'multimodal'));
-    $('#caption_multimodal_api').empty().append(new Option('Nimi text.generate', 'nimi'));
-    $('#caption_multimodal_model').prop('disabled', true).attr('title', 'Choose the text resource in Nimi AI settings.');
-    $('#caption_source').val(extension_settings.caption.source);
-    $('#caption_prompt').val(extension_settings.caption.prompt);
-    $('#caption_template').val(extension_settings.caption.template);
+    $('#caption_prompt').val(extension_settings.caption.prompt || PROMPT_DEFAULT);
+    $('#caption_template').val(extension_settings.caption.template || TEMPLATE_DEFAULT);
     $('#caption_refine_mode').on('input', onRefineModeInput);
-    $('#caption_source').on('change', async () => {
-        extension_settings.caption.source = String($('#caption_source').val());
-        await switchMultimodalBlocks();
-        saveSettingsDebounced();
-    });
     $('#caption_prompt').on('input', () => {
         extension_settings.caption.prompt = String($('#caption_prompt').val());
         saveSettingsDebounced();
     });
     $('#caption_template').on('input', () => {
         extension_settings.caption.template = String($('#caption_template').val());
-        saveSettingsDebounced();
-    });
-    $('#caption_allow_reverse_proxy').on('input', () => {
-        extension_settings.caption.allow_reverse_proxy = $('#caption_allow_reverse_proxy').prop('checked');
         saveSettingsDebounced();
     });
     $('#caption_prompt_ask').on('input', () => {
@@ -464,40 +381,8 @@ export async function init() {
         extension_settings.caption.auto_mode = !!$('#caption_auto_mode').prop('checked');
         saveSettingsDebounced();
     });
-    $('#caption_multimodal_api').on('change', async () => {
-        const api = String($('#caption_multimodal_api').val());
-        extension_settings.caption.multimodal_api = api;
-        extension_settings.caption.multimodal_model = '';
-        await switchMultimodalBlocks();
-        saveSettingsDebounced();
-    });
-    $('#caption_multimodal_model').on('change', () => {
-        extension_settings.caption.multimodal_model = String($('#caption_multimodal_model').val());
-        saveSettingsDebounced();
-    });
-    $('#caption_altEndpoint_url').val(extension_settings.caption.alt_endpoint_url).on('input', () => {
-        extension_settings.caption.alt_endpoint_url = String($('#caption_altEndpoint_url').val());
-        saveSettingsDebounced();
-    });
-    $('#caption_altEndpoint_enabled').prop('checked', !!(extension_settings.caption.alt_endpoint_enabled)).on('input', () => {
-        extension_settings.caption.alt_endpoint_enabled = !!$('#caption_altEndpoint_enabled').prop('checked');
-        saveSettingsDebounced();
-    });
     $('#caption_show_in_chat').prop('checked', !!(extension_settings.caption.show_in_chat)).on('input', () => {
         extension_settings.caption.show_in_chat = !!$('#caption_show_in_chat').prop('checked');
-        saveSettingsDebounced();
-    });
-    $('#caption_ollama_custom_model').val(extension_settings.caption.ollama_custom_model || '').on('input', () => {
-        extension_settings.caption.ollama_custom_model = String($('#caption_ollama_custom_model').val()).trim();
-        saveSettingsDebounced();
-    });
-    $('#caption_custom_model').val(extension_settings.caption.custom_model || '').on('input', () => {
-        extension_settings.caption.custom_model = String($('#caption_custom_model').val()).trim();
-        saveSettingsDebounced();
-    });
-    $('#caption_refresh_models').on('click', async () => {
-        extension_settings.caption.multimodal_model = '';
-        await switchMultimodalBlocks();
         saveSettingsDebounced();
     });
 
@@ -586,7 +471,6 @@ export async function init() {
                 Caption an image with an optional prompt and passes the caption down the pipe.
             </div>
             <div>
-                Only multimodal sources support custom prompts.
             </div>
             <div>
                 Provide a message ID to get an image from a message instead of uploading one.

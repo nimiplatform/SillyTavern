@@ -8,6 +8,10 @@ import { REMOTE_TUNNEL_STREAM_KIND, matchTunnelRoute } from '@nimiplatform/kit/s
 import { SILLYTAVERN_TUNNEL_ROUTES } from '../../src/electron/tunnel-routes.mjs';
 import { createSillyTavernTunnelCsrfForwarder } from '../../src/electron/tunnel-csrf-forwarder.mjs';
 
+/**
+ * @param {string} urlString
+ * @param {{method?: string, headers?: import('node:http').OutgoingHttpHeaders, body?: string | Buffer}} [options]
+ */
 function localHttpRequest(urlString, { method = 'GET', headers = {}, body } = {}) {
     const target = new URL(urlString);
     const originPrefix = /^https?:\/\/[^/?#]+/u.exec(urlString)?.[0];
@@ -66,22 +70,28 @@ async function createUpstreamFixture(t) {
         sameSite: 'lax',
     }));
 
+    /** @param {import('express').Request} req */
+    function session(req) {
+        assert.ok(req.session);
+        return req.session;
+    }
+
     const csrf = csrfSync({
-        getTokenFromState: (req) => req.session.csrfToken,
+        getTokenFromState: (req) => session(req).csrfToken,
         storeTokenInState: (req, token) => {
-            req.session.csrfToken = token;
-            req.session.csrfGeneration = csrfGeneration;
+            session(req).csrfToken = token;
+            session(req).csrfGeneration = csrfGeneration;
         },
         getTokenFromRequest: (req) => req.headers['x-csrf-token']?.toString(),
     });
 
     app.get('/csrf-token', (req, res) => {
         csrfFetches += 1;
-        if (req.session.csrfGeneration !== csrfGeneration) {
-            req.session.csrfToken = undefined;
+        if (session(req).csrfGeneration !== csrfGeneration) {
+            session(req).csrfToken = undefined;
         }
-        const token = csrf.generateToken(req, req.session.csrfGeneration !== csrfGeneration);
-        req.session.csrfGeneration = csrfGeneration;
+        const token = csrf.generateToken(req, session(req).csrfGeneration !== csrfGeneration);
+        session(req).csrfGeneration = csrfGeneration;
         res.json({ token });
     });
 
@@ -90,7 +100,7 @@ async function createUpstreamFixture(t) {
     });
 
     app.get('/api/users/me', (req, res) => {
-        res.json({ handle: req.session.handle || 'default-user' });
+        res.json({ handle: session(req).handle || 'default-user' });
     });
 
     app.get('/characters/:file', (req, res) => {
@@ -99,7 +109,7 @@ async function createUpstreamFixture(t) {
 
     app.use((req, res, next) => {
         if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-        if (req.session.csrfGeneration !== csrfGeneration) {
+        if (session(req).csrfGeneration !== csrfGeneration) {
             return res.status(403).send('\x1b[31mInvalid CSRF token. Please refresh the page and try again.\x1b[39m');
         }
         return csrf.csrfSynchronisedProtection(req, res, next);
@@ -115,7 +125,7 @@ async function createUpstreamFixture(t) {
         if (body.password !== 'correct-password') {
             return res.status(403).json({ error: 'Incorrect credentials' });
         }
-        req.session.handle = body.handle;
+        session(req).handle = body.handle;
         return res.json({ handle: body.handle });
     });
 
@@ -138,8 +148,10 @@ async function createUpstreamFixture(t) {
     });
 
     const server = createServer(app);
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const targetOrigin = `http://127.0.0.1:${server.address().port}`;
+    await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const targetOrigin = `http://127.0.0.1:${address.port}`;
     const forwarder = await createSillyTavernTunnelCsrfForwarder({
         targetOrigin,
         routes: SILLYTAVERN_TUNNEL_ROUTES,

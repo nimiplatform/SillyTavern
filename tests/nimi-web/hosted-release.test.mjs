@@ -8,42 +8,21 @@ import path from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { build, buildSync } from 'esbuild';
 import ts from 'typescript';
-import { parse as parseYaml } from 'yaml';
 import { hostedWebViteConfig, packHostedWeb } from '@nimiplatform/app-tools/web/release';
 import { REMOTE_TUNNEL_STREAM_KIND, matchTunnelRoute, sanitizeTunnelRouteRule } from '@nimiplatform/kit/shell/electron/main';
 import { SILLYTAVERN_MANIFEST_TUNNEL_ROUTES, SILLYTAVERN_TUNNEL_ROUTES } from '../../src/electron/tunnel-routes.mjs';
 import { renderWebIndexHtml, renderWebLoginTemplate, rewriteReleaseModuleSpecifiers, collectHostedWebBundle, buildHostedWebStaticDir } from '../../scripts/nimi-web-bundle.mjs';
-
-async function hasLocalNimiOverrides(root) {
-    const workspacePath = path.join(root, 'pnpm-workspace.yaml');
-    if (!existsSync(workspacePath)) return false;
-    const workspace = parseYaml(await readFile(workspacePath, 'utf8'));
-    const overrides = workspace?.overrides;
-    if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return false;
-    return Object.entries(overrides).some(([key, value]) =>
-        key.startsWith('@nimiplatform/')
-        && typeof value === 'string'
-        && (/^(?:file:|link:|workspace:|\.{1,2}\/)/iu.test(value.trim()) || value.trim().endsWith('.tgz')),
-    );
-}
 
 test('hosted Web HTML and module rewrites version all executable assets, remove inline scripts, and emit zero /runtime leaks', async () => {
     const root = process.cwd();
     const manifestYaml = await readFile(path.join(root, 'nimi.app.yaml'), 'utf8');
     const original = await readFile(path.join(root, 'public/index.html'), 'utf8');
     const loginHtml = await readFile(path.join(root, 'public/login.html'), 'utf8');
-    const localOverrides = await hasLocalNimiOverrides(root);
-    if (localOverrides) {
-        assert.throws(
-            () => hostedWebViteConfig(manifestYaml, { NIMI_WEB_VERSION: '1.19.8' }, 'same-origin-cookie', { root }),
-            /Production release preflight requires published Nimi dependencies/u,
-        );
-    }
     const hosted = hostedWebViteConfig(
         manifestYaml,
         { NIMI_WEB_VERSION: '1.19.8' },
         'same-origin-cookie',
-        localOverrides ? { root, production: false } : { root },
+        { root },
     );
     const { bundleInfo, assets } = collectHostedWebBundle(hosted);
     assert.equal(bundleInfo.format, 'nimi.web-bundle/v1');
@@ -107,7 +86,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
         await new Promise((resolve, reject) => {
             const child = spawn(process.execPath, [path.join(root, 'scripts/nimi-build-renderer.mjs')], { cwd: root, stdio: 'inherit', windowsHide: true });
             child.once('error', reject);
-            child.once('exit', code => (code === 0 ? resolve() : reject(new Error(`Renderer build failed (${code})`))));
+            child.once('exit', code => (code === 0 ? resolve(undefined) : reject(new Error(`Renderer build failed (${code})`))));
         });
     }
     if (!existsSync(path.join(root, 'public/scripts/nimi/web-entry.bundle.js'))) {
@@ -127,7 +106,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
         const archive = path.join(temp, 'out.zip');
         const dir = path.join(temp, 'site');
         await buildHostedWebStaticDir({ root, outDir: dir, releaseVersion: '1.19.8', bundleInfo, assets });
-        await packHostedWeb(dir, archive, { production: false });
+        await packHostedWeb(dir, archive, { root });
         const { readdir } = await import('node:fs/promises');
         const files = new Set();
         const collect = async rel => {
@@ -214,19 +193,13 @@ test('web-runtime inspects DC2 tunnel workspace, partitions caches, and exposes 
 test('pc-app-tunnel routes stay 1:1 with manifest, pass Kit sanitization with zero wildcards, and block SSRF/git/admin/secret routes', async () => {
     const root = process.cwd();
     const manifestYaml = await readFile(path.join(root, 'nimi.app.yaml'), 'utf8');
-    const localOverrides = await hasLocalNimiOverrides(root);
     const hosted = hostedWebViteConfig(
         manifestYaml,
         { NIMI_WEB_VERSION: '1.19.8' },
         'same-origin-cookie',
-        localOverrides ? { root, production: false } : { root },
+        { root },
     );
-    let bundleInfo;
-    hosted.plugins[0].generateBundle.call({
-        emitFile(file) {
-            if (file.fileName === 'nimi-web-bundle.json') bundleInfo = JSON.parse(file.source);
-        },
-    });
+    const { bundleInfo } = collectHostedWebBundle(hosted);
     assert.deepEqual(bundleInfo.remote_access.routes, SILLYTAVERN_MANIFEST_TUNNEL_ROUTES);
     for (const rule of SILLYTAVERN_TUNNEL_ROUTES) {
         assert.equal(rule.path.includes('*'), false, `wildcard forbidden in tunnel route: ${rule.path}`);

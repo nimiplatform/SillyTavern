@@ -1,5 +1,6 @@
 import { NimiTtsProvider } from './nimi.js';
-import { captureNimiScope, assertNimiScope } from '../../nimi/platform.bundle.js';
+import { captureNimiScope, assertNimiScope, slotIdForContract } from '../../nimi/platform.bundle.js';
+import { isNimiMobile } from '../../nimi/mobile-bridge.js';
 import { MEDIA_TYPE, MEDIA_SOURCE } from '../../constants.js';
 import { cancelTtsPlay, eventSource, event_types, getCurrentChatId, isStreamingEnabled, name2, saveSettingsDebounced, substituteParams } from '../../../script.js';
 import { ModuleWorkerWrapper, extension_settings, getContext, renderExtensionTemplateAsync } from '../../extensions.js';
@@ -89,6 +90,7 @@ export function registerTtsProvider(name, provider) {
     ttsProviders[name] = provider;
     console.info(`Registered TTS provider: ${name}`);
     $('#tts_provider').append($('<option />').val(name).text(name));
+    $('#tts_provider_label').prop('hidden', false);
 
     // Load if it was previously selected
     if (extension_settings.tts.currentProvider === name) {
@@ -313,38 +315,41 @@ async function playAudioData(audioJob) {
     });
 }
 
-globalThis.tts_preview = function (id) {
-    const audio = document.getElementById(id);
-
-    if (audio instanceof HTMLAudioElement && !$(audio).data('disabled')) {
-        audio.play();
-    } else {
-        ttsProvider.previewTtsVoice(id);
-    }
-};
-
 async function onTtsVoicesClick() {
-    let popupText = '';
-
+    const list = document.createElement('div');
     try {
-        const voiceIds = await ttsProvider.fetchTtsVoiceObjects();
-
-        for (const voice of voiceIds) {
-            popupText += `
-            <div class="voice_preview">
-                <span class="voice_lang">${voice.lang || ''}</span>
-                <b class="voice_name">${voice.name}</b>
-                <i onclick="tts_preview('${voice.voice_id}')" class="fa-solid fa-play"></i>
-            </div>`;
-            if (voice.preview_url) {
-                popupText += `<audio id="${voice.voice_id}" src="${voice.preview_url}" data-disabled="${voice.preview_url == false}"></audio>`;
-            }
+        const voices = await ttsProvider.fetchTtsVoiceObjects();
+        if (!voices.length) list.textContent = t`No voices available for this speech model.`;
+        for (const voice of voices) {
+            const row = document.createElement('div');
+            row.className = 'voice_preview';
+            const language = document.createElement('span');
+            language.className = 'voice_lang';
+            language.textContent = voice.lang;
+            const name = document.createElement('b');
+            name.className = 'voice_name';
+            name.textContent = voice.name;
+            const play = document.createElement('button');
+            play.type = 'button';
+            play.className = 'menu_button fa-solid fa-play';
+            play.setAttribute('aria-label', t`Preview ${voice.name}`);
+            play.addEventListener('click', async () => {
+                play.disabled = true;
+                try {
+                    await ttsProvider.previewTtsVoice(voice.voice_id);
+                } catch (error) {
+                    if (error.name !== 'AbortError') window.toastr.error(error.message);
+                } finally {
+                    play.disabled = false;
+                }
+            });
+            row.append(language, name, play);
+            list.append(row);
         }
-    } catch {
-        popupText = 'Could not load voices list. Check your API key.';
+    } catch (error) {
+        list.textContent = error.message;
     }
-
-    callGenericPopup(popupText, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true });
+    await callGenericPopup(list, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true });
 }
 
 function updateUiAudioPlayState() {
@@ -855,6 +860,7 @@ function loadSettings() {
         }
     }
     $('#tts_provider').val(extension_settings.tts.currentProvider);
+    $('#tts_refresh').prop('disabled', !extension_settings.tts.enabled);
     $('#tts_enabled').prop(
         'checked',
         extension_settings.tts.enabled,
@@ -903,22 +909,10 @@ function setTtsStatus(status, success) {
     }
 }
 
-function onRefreshClick() {
-    Promise.all([
-        ttsProvider.onRefreshClick(),
-        // updateVoiceMap()
-    ]).then(() => {
-        extension_settings.tts[ttsProviderName] = ttsProvider.settings;
-        saveSettingsDebounced();
-        setTtsStatus('Successfully applied settings', true);
-        console.info(`Saved settings ${ttsProviderName} ${JSON.stringify(ttsProvider.settings)}`);
-        initVoiceMap();
-        updateVoiceMap();
-    }).catch(error => {
-        toastr.error(error.toString());
-        console.error(error);
-        setTtsStatus(error, false);
-    });
+async function onRefreshClick() {
+    // Wait for an older model's lookup before refreshing the same character list.
+    if (currentInitVoiceMapPromise) await currentInitVoiceMapPromise;
+    await initVoiceMap();
 }
 
 function onEnableClick() {
@@ -928,6 +922,9 @@ function onEnableClick() {
     updateUiAudioPlayState();
     saveSettingsDebounced();
     $('body').toggleClass('tts', extension_settings.tts.enabled);
+    $('#tts_refresh').prop('disabled', !extension_settings.tts.enabled);
+    if (extension_settings.tts.enabled) void initVoiceMap();
+    else resetTtsPlayback();
 }
 
 
@@ -1041,7 +1038,7 @@ async function loadTtsProvider(provider) {
     ttsProvider = new ttsProviders[provider];
 
     // Init provider settings
-    $('#tts_provider_settings').append(ttsProvider.settingsHtml);
+    $('#tts_provider_settings').append(applyLocale(ttsProvider.settingsHtml));
     if (!(ttsProviderName in extension_settings.tts)) {
         console.warn(`Provider ${ttsProviderName} not in Extension Settings, initiatilizing provider in settings`);
         extension_settings.tts[ttsProviderName] = {};
@@ -1065,7 +1062,6 @@ export function saveTtsProviderSettings() {
     extension_settings.tts[ttsProviderName] = ttsProvider.settings;
     updateVoiceMap();
     saveSettingsDebounced();
-    console.info(`Saved settings ${ttsProviderName} ${JSON.stringify(ttsProvider.settings)}`);
 }
 
 
@@ -1449,24 +1445,20 @@ export async function initVoiceMap(unrestricted = false) {
  * @param {boolean} unrestricted - If true, will include all characters in voiceMapEntries, even if they are not in the current chat.
  */
 async function initVoiceMapInternal(unrestricted) {
-    // Gate initialization if not enabled or TTS Provider not ready. Prevents error popups.
-    const enabled = $('#tts_enabled').is(':checked');
-    if (!enabled) {
-        return;
-    }
+    if (!$('#tts_enabled').is(':checked')) return;
 
-    // Keep errors inside extension UI rather than toastr. Toastr errors for TTS are annoying.
+    let voiceIdsFromProvider;
     try {
-        await ttsProvider.checkReady();
+        voiceIdsFromProvider = await ttsProvider.fetchTtsVoiceObjects();
     } catch (error) {
-        const message = `TTS Provider not ready. ${error}`;
-        setTtsStatus(message, false);
+        if (error.name === 'AbortError') return;
+        $('#tts_voicemap_block').empty();
+        voiceMapEntries = [];
+        setTtsStatus(error.message, false);
         return;
     }
 
-    setTtsStatus('TTS Provider Loaded', true);
-
-    // Clear existing voiceMap state
+    setTtsStatus(voiceIdsFromProvider.length ? '' : t`No voices available for this speech model.`, true);
     $('#tts_voicemap_block').empty();
     voiceMapEntries = [];
 
@@ -1483,14 +1475,6 @@ async function initVoiceMapInternal(unrestricted) {
         } else if (typeof extension_settings.tts[ttsProviderName].voiceMap === 'object') {
             voiceMapFromSettings = extension_settings.tts[ttsProviderName].voiceMap;
         }
-    }
-
-    // Get voiceIds from provider
-    let voiceIdsFromProvider;
-    try {
-        voiceIdsFromProvider = await ttsProvider.fetchTtsVoiceObjects();
-    } catch {
-        toastr.error('TTS Provider failed to return voice ids.');
     }
 
     // Build UI using VoiceMapEntry objects
@@ -1546,6 +1530,7 @@ export async function init() {
         for (const provider in ttsProviders) {
             $('#tts_provider').append($('<option />').val(provider).text(provider));
         }
+        $('#tts_provider_label').prop('hidden', Object.keys(ttsProviders).length === 1);
         $('#tts_provider').on('change', onTtsProviderChange);
         $(document).on('click', '.mes_narrate', onNarrateOneMessage);
     }
@@ -1556,6 +1541,14 @@ export async function init() {
     setInterval(wrapper.update.bind(wrapper), UPDATE_INTERVAL); // Init depends on all the things
     eventSource.on(event_types.MESSAGE_SWIPED, resetTtsPlayback);
     window.addEventListener('nimi-work-invalidated', resetTtsPlayback);
+    const shellDocument = isNimiMobile() ? window.parent.document : document;
+    const refreshSpeech = event => {
+        if (event.detail.slotId !== slotIdForContract('audio.synthesize')) return;
+        resetTtsPlayback();
+        void onRefreshClick();
+    };
+    shellDocument.addEventListener('nimi:slot-change', refreshSpeech);
+    window.addEventListener('pagehide', () => shellDocument.removeEventListener('nimi:slot-change', refreshSpeech), { once: true });
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
     eventSource.on(event_types.MESSAGE_DELETED, onMessageDeleted);
     eventSource.on(event_types.GROUP_UPDATED, onChatChanged);

@@ -1631,7 +1631,7 @@ function checkModerationError(data, { quiet = false } = {}) {
 
 /**
  * Gets the API model for the selected chat completion source.
- * @param {ChatCompletionSettings} settings Chat completion settings
+ * @param {typeof oai_settings | null} [settings] Chat completion settings
  * @returns {string} API model
  */
 export function getChatCompletionModel(settings = null) { return getNimiModelLabel(); }
@@ -1865,6 +1865,11 @@ class InvalidCharacterNameError extends Error {
  */
 class Message {
     static tokensPerImage = 85;
+
+    /** @type {import('./nimi/history.js').NimiReceipt | undefined} */
+    nimi;
+    /** @type {{result: string, isError: boolean} | undefined} */
+    nimiToolResult;
 
     /** @type {number} */
     tokens;

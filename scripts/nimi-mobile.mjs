@@ -15,7 +15,7 @@ const source = path.join(root, 'public');
 if (path.dirname(out) !== root || path.basename(out) !== 'dist-mobile') throw new Error('Invalid generated mobile directory.');
 await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(root, 'scripts/nimi-build-renderer.mjs')], { cwd: root, stdio: 'inherit', windowsHide: true });
-    child.once('error', reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error('The original renderer build failed.')));
+    child.once('error', reject); child.once('exit', code => code === 0 ? resolve(undefined) : reject(new Error('The original renderer build failed.')));
 });
 await fs.rm(out, { recursive: true, force: true });
 // These paths remain PC business resources, served over the DC2 pc-app-tunnel allowlist.

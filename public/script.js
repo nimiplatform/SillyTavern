@@ -3079,14 +3079,14 @@ export function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
  * @prop {string} [quietPrompt] Instruction prompt for the AI
  * @prop {boolean} [quietToLoud] Whether the message should be sent in a foreground (loud) or background (quiet) mode
  * @prop {boolean} [skipWIAN] Whether to skip addition of World Info and Author's Note into the prompt
- * @prop {string} [quietImage] Image to use for the quiet prompt
- * @prop {string} [quietName] Name to use for the quiet prompt (defaults to "System:")
- * @prop {number} [responseLength] Maximum response length. If unset, the global default value is used.
- * @prop {number} [forceChId] Character ID to use for this generation run. Works in groups only.
- * @prop {object} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
+ * @prop {string | null} [quietImage] Image to use for the quiet prompt
+ * @prop {string | null} [quietName] Name to use for the quiet prompt (defaults to "System:")
+ * @prop {number | null} [responseLength] Maximum response length. If unset, the global default value is used.
+ * @prop {number | null} [forceChId] Character ID to use for this generation run. Works in groups only.
+ * @prop {object | null} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
  * @prop {boolean} [removeReasoning] Parses and removes the reasoning block according to reasoning format preferences
  * @prop {boolean} [trimToSentence] Whether to trim the response to the last complete sentence
- * @prop {function(object): void} [onNimiResult] Receives the complete canonical Nimi result for business persistence.
+ * @prop {((receipt: import('./scripts/nimi/history.js').NimiReceipt) => void) | null} [onNimiResult] Receives the complete canonical Nimi result for business persistence.
  * @param {GenerateQuietPromptParams} params Parameters for the quiet prompt generation
  * @returns {Promise<string>} Generated text. If using structured output, will contain a serialized JSON object.
  */
@@ -3548,6 +3548,9 @@ function hideStopButton() {
 }
 
 class StreamingProcessor {
+    /** @type {ReturnType<typeof captureNimiScope> | undefined} */
+    nimiScope;
+
     /**
      * Creates a new streaming processor.
      * @param {string} type Generation type
@@ -3573,6 +3576,7 @@ class StreamingProcessor {
         this.force_name2 = forceName2;
         this.isStopped = false;
         this.isFinished = false;
+        /** @type {typeof this.nullStreamingGeneration & { nimiScope?: ReturnType<typeof captureNimiScope> }} */
         this.generator = this.nullStreamingGeneration;
         this.abortController = new AbortController();
         this.firstMessageText = '...';
@@ -4009,15 +4013,15 @@ export function createRawPrompt(prompt, api, instructOverride, quietToLoud, syst
 /**
  * @typedef {object} GenerateRawParams
  * @prop {string | object[]} [prompt] Prompt to generate a message from. Can be a string or an array of chat-style messages, i.e. [{role: '', content: ''}, ...]
- * @prop {string} [api] API to use. Main API is used if not specified.
+ * @prop {string | null} [api] API to use. Main API is used if not specified.
  * @prop {boolean} [instructOverride] true to override instruct mode, false to use the default value
  * @prop {boolean} [quietToLoud] true to generate a message in system mode, false to generate a message in character mode
  * @prop {string} [systemPrompt] System prompt to use.
- * @prop {number} [responseLength] Maximum response length. If unset, the global default value is used.
+ * @prop {number | null} [responseLength] Maximum response length. If unset, the global default value is used.
  * @prop {boolean} [trimNames] Whether to allow trimming "{{user}}:" and "{{char}}:" from the response.
  * @prop {string} [prefill] An optional prefill for the prompt.
- * @prop {function(object): void} [onNimiResult] Receives the complete canonical Nimi result for business persistence.
- * @prop {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
+ * @prop {((receipt: import('./scripts/nimi/history.js').NimiReceipt) => void) | null} [onNimiResult] Receives the complete canonical Nimi result for business persistence.
+ * @prop {JsonSchema | null} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
  */
 
 /**
@@ -4309,11 +4313,11 @@ function removeLastMessage() {
  * @property {boolean} [skipWIAN] Skip adding World Info and Author's Note to the prompt.
  * @property {number} [force_chid] Force character ID to use for the generation. Only works in groups.
  * @property {AbortSignal} [signal] Abort signal to cancel the generation. If not provided, will create a new AbortController.
- * @property {string} [quietImage] Image URL to use for the quiet prompt (defaults to empty string)
- * @property {string} [quietName] Name to use for the quiet prompt (defaults to "System:")
+ * @property {string | null} [quietImage] Image URL to use for the quiet prompt (defaults to empty string)
+ * @property {string | null} [quietName] Name to use for the quiet prompt (defaults to "System:")
  * @property {number} [depth] Recursion depth for the generation. Used to prevent infinite loops in tool calls.
- * @property {function(object): void} [onNimiResult] Receives the complete canonical Nimi result for business persistence.
- * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
+ * @property {((receipt: import('./scripts/nimi/history.js').NimiReceipt) => void) | null} [onNimiResult] Receives the complete canonical Nimi result for business persistence.
+ * @property {JsonSchema | null} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
  */
 
 /**
@@ -6678,6 +6682,8 @@ async function processImageAttachment(message, { imageUrls }) {
  * @returns {Promise<SaveReplyResult>} Promise when the message is saved
  *
  * @typedef {object} SaveReplyParams
+ * @property {import('./scripts/nimi/history.js').NimiReceipt | null} [nimiEnvelope] Completed model result for this reply
+ * @property {import('./scripts/nimi/history.js').NimiReceipt[] | null} [nimiCandidates] Results for alternative replies
  * @property {string} type Type of generation
  * @property {string} getMessage Generated message
  * @property {boolean} [fromStreaming] If the message is from streaming

@@ -31,6 +31,7 @@ import { requireNimiToolTerminal } from './nimi/text.js';
 
 /**
  * @typedef {object} ToolInvocationResult
+ * @property {import('./nimi/history.js').NimiReceipt | null} nimiEnvelope
  * @property {ToolInvocation[]} invocations Tool invocations (both successful and failed)
  * @property {Error[]} errors Errors that occurred during tool invocation
  * @property {string[]} stealthCalls Names of stealth tools that were invoked
@@ -781,29 +782,30 @@ export class ToolManager {
     /**
      * Check for function tool calls in the response data and invoke them.
      * @param {any} data Reply data
+     * @param {{reasoningText?: string | null, nimiEnvelope?: import('./nimi/history.js').NimiReceipt | null}} [options]
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
     static async invokeFunctionTools(data, { reasoningText = null, nimiEnvelope = null } = {}) {
         const result = { invocations: [], errors: [], stealthCalls: [], nimiEnvelope };
         const calls = ToolManager.#getToolCallsFromData(data);
         if (!Array.isArray(calls) || !calls.length) return result;
-        const receipt = requireNimiToolTerminal(nimiEnvelope);
-        assertNimiScope(nimiEnvelope.scope);
-        delete receipt.scope;
+        const { scope, ...receipt } = requireNimiToolTerminal(nimiEnvelope);
+        assertNimiScope(scope);
         const plan = createToolEffects(receipt, calls);
         const target = { chatId: getCurrentChatId(), group: Boolean(selected_group), avatar: characters[this_chid]?.avatar };
         let message = chat.at(-1);
-        if (message?.extra?.nimi?.id !== receipt.id) {
+        if (!message?.extra || message.extra.nimi?.id !== receipt.id) {
             message = { name: systemUserName, force_avatar: system_avatar, is_system: true, is_user: false,
                 mes: 'Tool actions', extra: { isSmallSys: true, nimi: receipt, api: getGeneratingApi(), model: getGeneratingModel() } };
             chat.push(message); addOneMessage(message);
         }
         const histories = chat.flatMap(row => row.extra?.nimiEffects ? [row.extra.nimiEffects] : []);
-        message.extra.nimiEffects = plan;
+        const extra = message.extra;
+        extra.nimiEffects = plan;
         async function save(initial = false) {
-            message.extra.tool_invocations = plan.effects.map(effect => effectInvocation(effect, ToolManager.getDisplayName(effect.name)));
+            extra.tool_invocations = plan.effects.map(effect => effectInvocation(effect, ToolManager.getDisplayName(effect.name)));
             if (initial) {
-                assertNimiScope(nimiEnvelope.scope);
+                assertNimiScope(scope);
                 await saveChatConditional();
             }
             const response = await fetch('/api/chats/tool-effects', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ target, plan }) });
@@ -815,12 +817,12 @@ export class ToolManager {
             let toast;
             let started = false;
             try {
-                assertNimiScope(nimiEnvelope.scope);
+                assertNimiScope(scope);
                 assertToolEffectMayRun(effect, [...histories, { effects: plan.effects.slice(0, plan.effects.indexOf(effect)) }]);
                 effect.status = 'running'; await save();
-                assertNimiScope(nimiEnvelope.scope);
+                assertNimiScope(scope);
                 const formatted = await ToolManager.formatToolCallMessage(effect.name, effect.parameters);
-                assertNimiScope(nimiEnvelope.scope);
+                assertNimiScope(scope);
                 toast = formatted && toastr.info(formatted, 'Tool Calling', { timeOut: 0 });
                 started = true;
                 const value = await ToolManager.invokeFunctionTool(effect.name, effect.parameters, {
@@ -842,7 +844,7 @@ export class ToolManager {
                     result.errors.push(value);
                 } else { effect.status = 'completed'; effect.result = value; }
                 await save();
-                assertNimiScope(nimiEnvelope.scope);
+                assertNimiScope(scope);
                 if (ToolManager.isStealthTool(effect.name)) result.stealthCalls.push(effect.name);
                 else result.invocations.push({ ...effectInvocation(effect, ToolManager.getDisplayName(effect.name)), reasoning: reasoningText || null });
             } catch (error) {
@@ -895,19 +897,19 @@ export class ToolManager {
     /**
      * Saves function tool invocations to the last user chat message extra metadata.
      * @param {ToolInvocation[]} invocations Successful tool invocations
+     * @param {{nimiEnvelope?: import('./nimi/history.js').NimiReceipt | null}} [options]
      */
     static async saveFunctionToolInvocations(invocations, { nimiEnvelope = null } = {}) {
         if (!Array.isArray(invocations) || invocations.length === 0) {
             return;
         }
-        assertNimiScope(nimiEnvelope.scope);
-        const receipt = requireNimiToolTerminal(nimiEnvelope);
-        delete receipt.scope;
+        const { scope, ...receipt } = requireNimiToolTerminal(nimiEnvelope);
+        assertNimiScope(scope);
         receipt.turnItems.push(...invocations.map(invocation => ({ type: 'tool-result', toolResult: {
             toolCallId: invocation.id, toolName: invocation.name, result: invocation.result, isError: Boolean(invocation.error),
         } })));
         const last = chat.at(-1);
-        if (last?.extra?.nimi?.id === receipt.id) {
+        if (last?.extra && last.extra.nimi?.id === receipt.id) {
             last.extra.nimi = receipt;
             last.extra.tool_invocations = invocations;
             await eventSource.emit(event_types.TOOL_CALLS_PERFORMED, invocations);

@@ -9,7 +9,7 @@ export function updateStoredToolEffects(directories, target, plan) {
     if (!target.group && (typeof target.avatar !== 'string' || sanitize(target.avatar) !== target.avatar)) throw new Error('Invalid character avatar.');
     const file = target.group ? path.join(root, sanitize(`${target.chatId}.jsonl`))
         : path.join(root, target.avatar.replace('.png', ''), sanitize(`${target.chatId}.jsonl`));
-    const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+    const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
     const message = rows.find(row => row.extra?.nimiEffects?.id === plan.id);
     if (!message) throw new Error('The original tool receipt is no longer present in this chat.');
     const prior = message.extra.nimiEffects;
