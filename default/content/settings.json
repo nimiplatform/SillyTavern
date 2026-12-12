@@ -462,7 +462,7 @@
         "pres_pen_openai": 0,
         "top_p_openai": 1,
         "top_k_openai": 0,
-        "stream_openai": true,
+        "stream_openai": false,
         "openai_max_context": 4095,
         "openai_max_tokens": 300,
         "prompts": [
