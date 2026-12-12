@@ -32,7 +32,11 @@ export async function saveAndroidStream(body, name, mimeType, declaredSize, sign
     }
 }
 
-export function savedFileMessage(result) {
+export function savedFileMessage(result, language = 'en') {
+    if (language.startsWith('zh')) {
+        if (result.canceled) return '已取消保存，原文件仍保留在电脑上。';
+        return result.destinationName ? `已将 ${result.destinationName} 保存到所选位置。` : '已保存到所选位置。';
+    }
     if (result.canceled) return 'Saving was canceled. The PC original is retained.';
     return result.destinationName ? `Saved ${result.destinationName} to the selected destination.` : 'Saved to the selected destination.';
 }

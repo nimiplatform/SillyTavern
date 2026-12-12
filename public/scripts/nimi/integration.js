@@ -1,8 +1,8 @@
 import { chat, characters, this_chid, getCurrentChatId, eventSource, event_types, setOnlineStatus, saveChatConditional, saveSettingsDebounced } from '../../script.js';
 import { selected_group } from '../group-chats.js';
 import { oai_settings, refreshNimiContextBudget } from '../openai.js';
-import { isNimiMobile } from './mobile-bridge.js';
-import { configureScopeReader, cancelNimiWork, refreshNimiConfig, getNimiSelection, getNimiModelLabel } from './platform.bundle.js';
+import { isNimiMobile, mobileServices } from './mobile-bridge.js';
+import { initNimiDesktopShell, configureScopeReader, cancelNimiWork, refreshNimiConfig, getNimiSelection, getNimiModelLabel } from './platform.bundle.js';
 import { resetNimiReplay, configureNimiReceiptResolver } from './history.js';
 import { mountNimiMediaControls } from './media-controls.js';
 import { mountNimiIntegrationTools } from './integration-tools.js';
@@ -69,22 +69,34 @@ export function initNimiIntegration() {
         retry.type = 'button';
         retry.className = 'menu_button';
         retry.textContent = zh ? '刷新模型状态' : 'Refresh model status';
-        content.append(heading, main, source, status, retry);
+        const models = document.createElement('button');
+        models.type = 'button';
+        models.className = 'menu_button';
+        models.textContent = zh ? '选择聊天模型' : 'Choose chat model';
+        models.addEventListener('click', () => {
+            if (isNimiMobile()) mobileServices().openChatModels();
+            else initNimiDesktopShell().openCenter({ section: 'models', slotId: 'main' });
+        });
+        content.append(heading, main, source, status, models, retry);
         panel.append(content);
         window.dispatchEvent(new Event('nimi-ui-ready'));
         mountNimiMediaControls(content);
         mountNimiIntegrationTools(content);
+        let generation = 0;
         async function refresh() {
+            const current = ++generation;
             status.textContent = zh ? '正在检查模型设置…' : 'Checking model settings…';
             try {
                 await refreshNimiConfig();
+                if (current !== generation) return;
                 const selection = getNimiSelection();
                 const ready = selection?.state === 'ready';
                 status.textContent = ready ? getNimiModelLabel()
-                    : zh ? '点击窗口边缘的 Nimi 按钮选择聊天模型。' : 'Choose a chat model with the Nimi button at the edge of the window.';
+                    : zh ? '聊天模型尚未就绪。' : 'The chat model isn’t ready.';
                 retry.hidden = ready;
                 setOnlineStatus(ready ? getNimiModelLabel() : 'no_connection');
             } catch (error) {
+                if (current !== generation) return;
                 status.textContent = error.message;
                 retry.hidden = false;
                 setOnlineStatus('no_connection');

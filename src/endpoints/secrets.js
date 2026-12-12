@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { businessSecretFilter } from '../../public/scripts/nimi/business-secrets.js';
 import path from 'node:path';
 
 import express from 'express';
@@ -508,6 +509,16 @@ export function migrateFlatSecrets(directoriesList) {
 
 export const router = express.Router();
 
+const isBusinessSecret = businessSecretFilter(SECRET_KEYS);
+const publicSecrets = values => Object.fromEntries(Object.entries(values).filter(([key]) => isBusinessSecret(key)));
+
+router.use((request, response, next) => {
+    if (request.body?.key !== undefined && !isBusinessSecret(request.body.key)) {
+        return response.sendStatus(403);
+    }
+    next();
+});
+
 router.post('/write', (request, response) => {
     try {
         const { key, value, label } = request.body;
@@ -530,7 +541,7 @@ router.post('/read', (request, response) => {
     try {
         const manager = new SecretManager(request.user.directories);
         const state = manager.getSecretState();
-        return response.send(state);
+        return response.send(publicSecrets(state));
     } catch (error) {
         console.error('Error reading secret state:', error);
         return response.send({});
@@ -550,7 +561,7 @@ router.post('/view', (request, response) => {
             return response.sendStatus(404);
         }
 
-        return response.send(secrets);
+        return response.send(publicSecrets(secrets));
     } catch (error) {
         console.error('Error viewing secrets:', error);
         return response.sendStatus(500);

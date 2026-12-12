@@ -1,6 +1,7 @@
 import { waitForNimiShell } from '@nimiplatform/app-shell';
 import {
     bindSillyWebScope,
+    bindHostedView,
     applySillyWebUserCss,
     inspectSillyTunnelWorkspace,
     installSillyWebAssetHydration,
@@ -23,6 +24,7 @@ if (!isCallback(callback)) sessionStorage.setItem(returnKey, callback.pathname +
 
 const language = (localStorage.getItem('language') || navigator.language).startsWith('zh') ? 'zh' : 'en';
 const copy = (en, zh) => (language === 'zh' ? zh : en);
+document.documentElement.lang = localStorage.getItem('language') || navigator.language;
 document.body.dataset.nimiWebSession = 'true';
 
 const container = document.createElement('div');
@@ -49,15 +51,10 @@ function renderStatusCard(message, retryHandler) {
     card.className = 'nimi-web-card';
     const title = document.createElement('h1');
     title.textContent = 'SillyTavern';
-    const desc = document.createElement('p');
-    desc.textContent = copy(
-        'Open SillyTavern on your PC so this browser can connect to your character library through the Nimi tunnel.',
-        '请在电脑上打开 SillyTavern，以便浏览器通过 Nimi 隧道连接角色库。',
-    );
     const status = document.createElement('p');
     status.setAttribute('role', retryHandler ? 'alert' : 'status');
     status.textContent = message;
-    card.append(title, desc, status);
+    card.append(title, status);
     if (retryHandler) {
         const retryBtn = document.createElement('button');
         retryBtn.type = 'button';
@@ -80,7 +77,7 @@ async function inspectTunnelWorkspace() {
 }
 
 async function showBusinessLogin() {
-    originalNodes ??= [...document.body.childNodes].filter(node => node !== container);
+    originalNodes ??= [...document.body.childNodes].filter(node => node !== container && node.nodeName !== 'NIMI-SHELL');
     for (const node of originalNodes) node.remove();
     const response = await fetch('/nimi-login-template.html');
     if (!response.ok) throw new Error('The SillyTavern login page could not be loaded.');
@@ -140,8 +137,10 @@ async function startOriginalApp(scope) {
     if (status.loginRequired) {
         status = await showBusinessLogin();
     }
-    const targetRef = scope.client?.primary?.bindingId || scope.viewKey || location.origin;
+    scope.signal.throwIfAborted();
+    const targetRef = scope.client?.primary?.bindingId || activeViewKey;
     const partition = await workspaceCacheNamespace(status.userHandle, targetRef);
+    scope.signal.throwIfAborted();
     setSillyWebNamespace(partition);
     if (originalStarted) return;
     originalStarted = true;
@@ -159,14 +158,13 @@ async function startOriginalApp(scope) {
 }
 
 function syncScope(shell) {
-    const scope = shell.scope;
-    const viewKey = scope?.viewKey ?? null;
-    if (activeViewKey && viewKey && activeViewKey !== viewKey) {
-        location.replace(location.pathname);
+    const view = bindHostedView(shell);
+    if (!view) {
+        closeWorkspace();
         return;
     }
-    if (viewKey) activeViewKey = viewKey;
-    bindSillyWebScope(scope);
+    const { scope, viewKey } = view;
+    if (scope) activeViewKey = viewKey;
     document.body.dataset.nimiDisconnected = String(!scope);
     const send = document.getElementById('send_but');
     if (send) send.inert = !scope;
@@ -180,7 +178,9 @@ function syncScope(shell) {
     renderStatusCard(copy('Opening your character library…', '正在打开角色库…'));
     bootPromise ??= startOriginalApp(scope).catch((failure) => {
         bootPromise = undefined;
-        if (!scope.signal.aborted) {
+        if (scope.signal.aborted && shell.scope && shell.scope !== scope) {
+            syncScope(shell);
+        } else if (!scope.signal.aborted) {
             renderStatusCard(String(failure?.message || failure), () => {
                 bootPromise = undefined;
                 syncScope(shell);
@@ -189,16 +189,22 @@ function syncScope(shell) {
     });
 }
 
+function closeWorkspace() {
+    bindSillyWebScope(null);
+    if (activeViewKey) {
+        mask();
+        location.replace(location.pathname);
+    }
+}
+
 async function bootstrap() {
     mask();
     renderStatusCard(copy('Connecting to Nimi…', '正在连接 Nimi…'));
     const shell = await waitForNimiShell();
     shell.addEventListener('nimi:scope-change', () => syncScope(shell));
     shell.addEventListener('nimi:state-change', () => syncScope(shell));
-    shell.addEventListener('nimi:revoked', () => {
-        bindSillyWebScope(null);
-        if (originalStarted) location.replace(location.pathname);
-    });
+    shell.addEventListener('nimi:revoked', closeWorkspace);
+    window.addEventListener('nimi-web-ended', closeWorkspace);
     syncScope(shell);
 }
 

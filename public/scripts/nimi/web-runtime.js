@@ -5,6 +5,7 @@ const SILLY_COORDINATION_RE = /^\/api\/(?:runtime-access\/|auth\/runtime-clients
 const SILLY_WORKSPACE_PATH_RE = /^\/(?:api\/|csrf-token$|version$|thumbnail$|css\/user\.css$|backgrounds\/|characters\/|User%20Avatars\/|assets\/|user\/(?:images|files)\/|scripts\/extensions\/third-party\/)/;
 
 let scope;
+let boundViewKey;
 let namespace = '';
 let ended = false;
 let assetHydrationInstalled = false;
@@ -81,15 +82,31 @@ export function matchesSillyTunnelRoute(routes, method, pathname) {
     return false;
 }
 
-export function bindSillyWebScope(value) {
-    if (scope && value && scope !== value && (!scope.viewKey || scope.viewKey !== value.viewKey)) {
+// Only the admitted view owns the editor. Individual PC connections can change
+// while that same view remains authorized.
+export function bindHostedView(shell) {
+    const { identity, pendingRevocation, webView } = shell.snapshot;
+    const viewKey = identity.status === 'signed-in' && !pendingRevocation ? webView?.viewKey : null;
+    if (boundViewKey && boundViewKey !== viewKey) {
+        bindSillyWebScope(null);
+        return null;
+    }
+    const connection = viewKey ? shell.scope : null;
+    bindSillyWebScope(connection, viewKey);
+    return { scope: connection, viewKey };
+}
+
+export function bindSillyWebScope(value, viewKey = value?.viewKey) {
+    if (value && boundViewKey && boundViewKey !== viewKey) {
         throw new Error('Reload SillyTavern for a new Nimi account.');
     }
+    if (value === scope) return;
+    if (value) boundViewKey = viewKey;
     scope = value;
     if (value) {
         ended = false;
         value.signal.addEventListener('abort', () => {
-            if (scope === value) window.dispatchEvent(new Event('nimi-web-scope-changed'));
+            if (scope === value) bindSillyWebScope(null);
         }, { once: true });
     }
     window.dispatchEvent(new Event('nimi-web-scope-changed'));

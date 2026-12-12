@@ -35,6 +35,7 @@ export function createNimiPlatform({
     disposeDesktopShell = () => {},
 } = {}) {
     const slotSnapshots = new Map();
+    const slotReads = new Map();
     let scopeReader = () => '';
     let epoch = 0;
     const operations = new Set();
@@ -144,39 +145,43 @@ export function createNimiPlatform({
     }
 
     async function refreshNimiConfig(contract) {
-        if (isNimiWeb()) {
-            getSillyWebScope();
-        } else {
-            initNimiDesktopShell();
-            const activeClient = getNimiClient();
-            if (activeClient.auth?.status) {
-                const auth = await activeClient.auth.status();
-                if (!auth.sessionBound) {
-                    slotSnapshots.clear();
-                    cancelNimiWork(auth.reasonCode);
-                    throw Object.assign(
-                        new Error(`Nimi access unavailable: ${auth.reasonCode}`),
-                        { reasonCode: auth.reasonCode, actionHint: auth.actionHint },
-                    );
-                }
-            }
-        }
         const activeClient = getNimiClient();
         const required = slotIdForContract(contract);
         const slots = contract ? [required] : DECLARED_AI_SLOTS.map(slot => slot.slotId);
+        const read = { finished: false };
+        for (const slotId of slots) slotReads.set(slotId, read);
+        if (!isNimiWeb() && activeClient.auth?.status) {
+            const auth = await activeClient.auth.status();
+            if (getNimiClient() !== activeClient) throw new DOMException('The active workspace changed.', 'AbortError');
+            if (!auth.sessionBound) {
+                slotSnapshots.clear();
+                slotReads.clear();
+                cancelNimiWork(auth.reasonCode);
+                throw Object.assign(
+                    new Error(`Nimi access unavailable: ${auth.reasonCode}`),
+                    { reasonCode: auth.reasonCode, actionHint: auth.actionHint },
+                );
+            }
+        }
         const results = await Promise.allSettled(
             slots.map(slotId => activeClient.aiConfig.get(toSdkInput({ slotId }))),
         );
         if (getNimiClient() !== activeClient) throw new DOMException('The active workspace changed.', 'AbortError');
 
+        read.finished = true;
         const previousIdentity = getNimiResourceIdentity();
         for (const [index, result] of results.entries()) {
+            if (slotReads.get(slots[index]) !== read) continue;
             if (result.status === 'fulfilled') slotSnapshots.set(slots[index], result.value);
             else slotSnapshots.delete(slots[index]);
         }
         if (previousIdentity && previousIdentity !== getNimiResourceIdentity()) {
             cancelNimiWork('Text resource changed');
             window.dispatchEvent(new Event('nimi-model-context-change'));
+        }
+        if (slotReads.get(required) !== read) {
+            if (slotReads.get(required)?.finished && slotSnapshots.has(required)) return slotSnapshots.get(required);
+            throw new DOMException('The model selection changed.', 'AbortError');
         }
         const result = results[slots.indexOf(required)];
         if (result.status === 'rejected') throw result.reason;
@@ -200,6 +205,10 @@ export function createNimiPlatform({
         window.addEventListener('pagehide', () => {
             cancelNimiWork('Window closed or refreshed');
             if (!isNimiWeb()) disposeDesktopShell();
+        });
+        window.addEventListener('nimi-web-scope-changed', () => {
+            slotReads.clear();
+            cancelNimiWork('The PC connection changed');
         });
         window.addEventListener('nimi-web-ended', () => cancelNimiWork('The original Web Runtime scope ended'));
     }

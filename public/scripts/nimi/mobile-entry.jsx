@@ -10,6 +10,9 @@ const MOBILE_TUNNEL_ROUTES = MOBILE_REMOTE_ACCESS?.mode === 'pc-app-tunnel'
     ? (MOBILE_REMOTE_ACCESS.routes ?? [])
     : [];
 
+const currentLanguage = () => (localStorage.getItem('language') || navigator.language).toLowerCase();
+document.documentElement.lang = currentLanguage();
+const copy = (en, zh) => document.documentElement.lang.startsWith('zh') ? zh : en;
 const bootstrap = document.createElement('script');
 bootstrap.id = 'nimi-shell-bootstrap';
 bootstrap.type = 'application/json';
@@ -46,6 +49,9 @@ function Workspace({ scope, state, saveFile }) {
             // No SDK method multiplexer, credentials, or mutable global client is introduced.
             child.acceptSillyMobileScope(scope, {
                 routes: MOBILE_TUNNEL_ROUTES,
+                openChatModels: () => {
+                    if (live()) shell.openCenter({ section: 'models', slotId: 'main' });
+                },
                 ready: (descriptor, namespace, deliver) => {
                     if (!live()) throw new Error('The original document ended.');
                     state.bind({ target: descriptor.targetRef, namespace, view, signal: scope.signal, deliver });
@@ -72,10 +78,10 @@ function Workspace({ scope, state, saveFile }) {
     };
     return <>
         {error && <section className="silly-mobile-notice" role="alert"><p>{error}</p><div>
-            <button type="button" onClick={() => void reconnect(false)}>Reconnect PC workspace</button>
-            <button type="button" onClick={() => void reconnect(true)}>Open new PC session</button>
-        </div><p>Saved characters and chats remain on the PC. An uncertain action is never repeated automatically.</p></section>}
-        <iframe ref={frame} src="/workspace.html" title="SillyTavern workspace" allow="microphone" inert={!!error}/>
+            <button type="button" onClick={() => void reconnect(false)}>{copy('Reconnect PC workspace', '重新连接电脑工作区')}</button>
+            <button type="button" onClick={() => void reconnect(true)}>{copy('Open new PC session', '开启新的电脑会话')}</button>
+        </div><p>{copy('Saved characters and chats remain on the PC. An uncertain action is never repeated automatically.', '已保存的角色和对话仍在电脑上。上次结果未确认的操作不会自动重试。')}</p></section>}
+        <iframe ref={frame} src="/workspace.html" title={copy('SillyTavern workspace', 'SillyTavern 工作区')} allow="microphone" inert={!!error}/>
     </>;
 }
 
@@ -88,10 +94,10 @@ function IdentityWorkspace({ identity, snapshot }) {
     }));
     const [saved, setSaved] = useState('');
     const [saveFile] = useState(() => async (blob, name, signal, stream) => {
-        setSaved(`Saving ${name} to this device…`);
+        setSaved(copy(`Saving ${name} to this device…`, `正在将 ${name} 保存到此设备…`));
         try {
             const result = await (stream ? saveAndroidStream(blob, name, stream.mimeType, stream.size, signal) : saveAndroidFile(blob, name, signal));
-            if (!identity.signal.aborted) setSaved(savedFileMessage(result));
+            if (!identity.signal.aborted) setSaved(savedFileMessage(result, document.documentElement.lang));
             return result;
         } catch (error) { if (!identity.signal.aborted) setSaved(String(error.message || error)); throw error; }
     });
@@ -103,33 +109,45 @@ function IdentityWorkspace({ identity, snapshot }) {
     const selection = state.selection;
     const scope = snapshot.runtime.status === 'connected' ? snapshot.runtime.scope : null;
     return <>
-        <input ref={input} type="file" hidden aria-label="Choose a file on Android" onChange={event => {
+        <input ref={input} type="file" hidden aria-label={copy('Choose a file on Android', '在安卓设备上选择文件')} onChange={event => {
             const files = Array.from(event.currentTarget.files || []); event.currentTarget.value = ''; state.selected(files);
         }}/>
         {selection && <section className="silly-mobile-notice" aria-live="polite"><strong>{selection.files.map(file => file.name).join(', ')}</strong>
-            <p>{selection.state === 'unconfirmed' ? 'Delivery was not confirmed. Inspect the PC result before discarding and choosing again; the action will not be replayed.' : `Your selection is retained for ${selection.intent.label}. Reconnect the original PC/account and reopen that upload action if needed, then continue explicitly.`}</p>
-            <div><button type="button" disabled={!state.canDeliver()} onClick={() => state.deliver()}>Continue with selected files</button>
-                <button type="button" disabled={selection.state === 'delivering'} onClick={() => state.discard()}>Discard selection</button></div>
+            <p>{selection.state === 'unconfirmed' ?
+                copy('Delivery was not confirmed. Check the PC result before choosing again. Nothing will be replayed.', '尚未确认文件是否送达，请先到电脑上检查结果。应用不会自动重试。') :
+                copy(`Your selection is retained for ${selection.intent.label}. Reconnect the original PC/account and reopen that upload action if needed, then continue explicitly.`, '已保留所选文件。请重新连接原电脑和账号，按需重新打开上传操作，再点击继续。')}</p>
+            <div><button type="button" disabled={!state.canDeliver()} onClick={() => state.deliver()}>{copy('Continue with selected files', '继续使用所选文件')}</button>
+                <button type="button" disabled={selection.state === 'delivering'} onClick={() => state.discard()}>{copy('Discard selection', '放弃所选文件')}</button></div>
         </section>}
         {saved && <p className="silly-mobile-notice" role="status">{saved}</p>}
         {scope
             ? <Workspace key={scope.viewKey} scope={scope} state={state} saveFile={saveFile}/>
             : <section className="silly-mobile-notice" role="status">
-                <p>{snapshot.issue?.message || (snapshot.runtime.status === 'connecting' ? 'Connecting to your PC runtime…' : 'Connect to your PC runtime to open SillyTavern.')}</p>
-                <button type="button" onClick={() => void session.connectRuntime()}>Connect PC</button>
+                {snapshot.issue && <p>{snapshot.issue.message}</p>}
+                <button type="button" onClick={() => shell.openCenter({ section: 'account' })}>{copy('Connect PC', '连接电脑')}</button>
             </section>}
     </>;
 }
 
 function App() {
     const snapshot = useMobileSessionSnapshot();
+    const [, setLanguage] = useState(currentLanguage);
+    useEffect(() => {
+        const syncLanguage = event => {
+            if (event.key !== 'language' && event.key !== null) return;
+            document.documentElement.lang = currentLanguage();
+            setLanguage(document.documentElement.lang);
+        };
+        window.addEventListener('storage', syncLanguage);
+        return () => window.removeEventListener('storage', syncLanguage);
+    }, []);
     const identity = snapshot.identity.status === 'signed-in' ? snapshot.identity : null;
     if (!identity) return null;
 
     return <div className="silly-mobile-shell">
         <details className="silly-mobile-about">
-            <summary>PC workspace</summary>
-            <p>Keep SillyTavern running on your PC. Characters, chats, business accounts and original files stay there. This App uses Nimi's configured resources and saves exports to this device.</p>
+            <summary>{copy('PC workspace', '电脑工作区')}</summary>
+            <p>{copy("Keep SillyTavern running on your PC. Characters, chats, business accounts and original files stay there. This App uses Nimi's configured resources and saves exports to this device.", '请保持电脑上的 SillyTavern 运行。角色、对话、应用账号和原始文件保存在电脑上，导出的文件保存到本机。')}</p>
         </details>
         <IdentityWorkspace key={identity.viewKey} identity={identity} snapshot={snapshot}/>
     </div>;

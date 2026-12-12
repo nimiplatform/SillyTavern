@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { businessSecretFilter } from '../../public/scripts/nimi/business-secrets.js';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { configureNimiReceiptResolver, resolveNimiReceipt } from '../../public/scripts/nimi/history.js';
@@ -77,4 +78,39 @@ test('imported chat messages without receipt IDs never match an unrelated swipe'
 test('missing speech selection points to the declared voice control at the window edge', async t => {
     const app = platform(t, async () => ({ effectiveSelections: [] }));
     await assert.rejects(app.requireNimiCapability('audio.synthesize'), /Text-to-Speech.+Nimi button/);
+});
+
+test('a late full refresh cannot revert a newer chat selection or invalidate its work', async t => {
+    const late = Promise.withResolvers();
+    let mainReads = 0;
+    const chat = id => ({
+        effectiveSelections: [{ capabilityContract: 'text.generate', state: 'ready', resource: {
+            oneofKind: 'local', local: { loadoutRef: id, label: id },
+        } }],
+    });
+    const app = platform(t, ({ slotId }) => {
+        if (slotId !== 'main') return Promise.resolve({ effectiveSelections: [], slotId });
+        return ++mainReads === 1 ? late.promise : Promise.resolve(chat('new'));
+    });
+    let clears = 0;
+    window.addEventListener('nimi-model-context-change', () => clears++);
+    const pending = app.refreshNimiConfig();
+    await app.refreshNimiConfig('text.generate');
+    const work = app.beginNimiOperation();
+    late.resolve(chat('old'));
+    await pending;
+    assert.equal(app.getNimiModelLabel(), 'new');
+    assert.equal(app.getNimiSnapshot('audio.transcribe').slotId, 'transcribe');
+    assert.equal(work.signal.aborted, false);
+    assert.equal(clears, 0);
+});
+
+test('only business credentials are available to search and extension commands', () => {
+    const accepts = businessSecretFilter({ OPENAI: 'chat', VERTEXAI_SERVICE_ACCOUNT: 'auth', TAVILY: 'search', ZAI: 'article-search' });
+    assert.equal(accepts('chat'), false);
+    assert.equal(accepts('auth'), false);
+    assert.equal(accepts('search'), true);
+    assert.equal(accepts('article-search'), true);
+    assert.equal(accepts('third-party-extension'), true);
+    assert.equal(accepts(['chat']), false);
 });

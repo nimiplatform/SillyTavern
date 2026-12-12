@@ -2,7 +2,6 @@
 #nimi-web-access.nimi-web-inline{display:contents}
 .nimi-web-account>div{flex-wrap:wrap}
 .nimi-web-account>div>span{white-space:nowrap}
-body[data-nimi-web-ready] #rm_api_block .menu_button{width:fit-content;max-width:100%}
 #nimi-web-access .nimi-web-card{width:min(100%,560px);display:flex;flex-direction:column;gap:16px;padding:24px;border:1px solid var(--nimi-border-muted,#606069);border-radius:12px;background:var(--nimi-surface-card,#303035)}
 #nimi-web-access h1{font-size:24px;font-weight:700}#nimi-web-access p{white-space:normal;line-height:1.5}
 #nimi-web-access .nimi-web-card button{min-height:40px;padding:8px 14px;border:1px solid #777;border-radius:6px;cursor:pointer}

@@ -3,3 +3,9 @@
 #nimi-ai-status {
   white-space: normal;
 }
+
+#rm_api_block .menu_button {
+  max-width: 100%;
+  width: fit-content;
+  white-space: normal;
+}

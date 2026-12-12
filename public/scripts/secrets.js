@@ -1,7 +1,7 @@
-import { DOMPurify, moment, sha256 } from '../lib.js';
-import { event_types, eventSource, getRequestHeaders, saveSettings } from '../script.js';
+import { businessSecretFilter } from './nimi/business-secrets.js';
+import { DOMPurify, moment } from '../lib.js';
+import { event_types, eventSource, getRequestHeaders } from '../script.js';
 import { t } from './i18n.js';
-import { chat_completion_sources } from './openai.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
@@ -11,10 +11,7 @@ import { SlashCommandExecutor } from './slash-commands/SlashCommandExecutor.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { SlashCommandScope } from './slash-commands/SlashCommandScope.js';
 import { renderTemplateAsync } from './templates.js';
-import { textgen_types } from './textgen-settings.js';
-import { getCurrentUserHandle } from './user.js';
-import { copyText, isTrueBoolean, uuidv4 } from './utils.js';
-import { accountStorage } from './util/AccountStorage.js';
+import { copyText, isTrueBoolean } from './utils.js';
 
 export const SECRET_KEYS = {
     HORDE: 'api_key_horde',
@@ -146,95 +143,12 @@ const FRIENDLY_NAMES = {
     [SECRET_KEYS.WORKERS_AI]: 'Cloudflare Workers AI',
 };
 
+const isBusinessSecret = businessSecretFilter(SECRET_KEYS);
 const INPUT_MAP = {
-    [SECRET_KEYS.HORDE]: '#horde_api_key',
-    [SECRET_KEYS.MANCER]: '#api_key_mancer',
-    [SECRET_KEYS.OPENAI]: '#api_key_openai',
-    [SECRET_KEYS.NOVEL]: '#api_key_novel',
-    [SECRET_KEYS.CLAUDE]: '#api_key_claude',
-    [SECRET_KEYS.OPENROUTER]: '.api_key_openrouter',
-    [SECRET_KEYS.AI21]: '#api_key_ai21',
-    [SECRET_KEYS.MAKERSUITE]: '#api_key_makersuite',
-    [SECRET_KEYS.VERTEXAI]: '#api_key_vertexai',
-    [SECRET_KEYS.VLLM]: '#api_key_vllm',
-    [SECRET_KEYS.APHRODITE]: '#api_key_aphrodite',
-    [SECRET_KEYS.TABBY]: '#api_key_tabby',
-    [SECRET_KEYS.MISTRALAI]: '#api_key_mistralai',
-    [SECRET_KEYS.CUSTOM]: '#api_key_custom',
-    [SECRET_KEYS.TOGETHERAI]: '#api_key_togetherai',
-    [SECRET_KEYS.OOBA]: '#api_key_ooba',
-    [SECRET_KEYS.INFERMATICAI]: '#api_key_infermaticai',
-    [SECRET_KEYS.DREAMGEN]: '#api_key_dreamgen',
-    [SECRET_KEYS.KOBOLDCPP]: '#api_key_koboldcpp',
-    [SECRET_KEYS.LLAMACPP]: '#api_key_llamacpp',
-    [SECRET_KEYS.COHERE]: '#api_key_cohere',
-    [SECRET_KEYS.PERPLEXITY]: '#api_key_perplexity',
-    [SECRET_KEYS.GROQ]: '#api_key_groq',
-    [SECRET_KEYS.FEATHERLESS]: '#api_key_featherless',
-    [SECRET_KEYS.HUGGINGFACE]: '#api_key_huggingface',
-    [SECRET_KEYS.CHUTES]: '#api_key_chutes',
-    [SECRET_KEYS.ELECTRONHUB]: '#api_key_electronhub',
-    [SECRET_KEYS.NANOGPT]: '#api_key_nanogpt',
-    [SECRET_KEYS.GENERIC]: '#api_key_generic',
-    [SECRET_KEYS.DEEPSEEK]: '#api_key_deepseek',
-    [SECRET_KEYS.AIMLAPI]: '#api_key_aimlapi',
-    [SECRET_KEYS.XAI]: '#api_key_xai',
-    [SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT]: '#vertexai_service_account_json',
-    [SECRET_KEYS.MOONSHOT]: '#api_key_moonshot',
-    [SECRET_KEYS.FIREWORKS]: '#api_key_fireworks',
-    [SECRET_KEYS.COMETAPI]: '#api_key_cometapi',
-    [SECRET_KEYS.AZURE_OPENAI]: '#api_key_azure_openai',
     [SECRET_KEYS.ZAI]: '#api_key_zai',
-    [SECRET_KEYS.SILICONFLOW]: '#api_key_siliconflow',
-    [SECRET_KEYS.MINIMAX]: '#api_key_minimax',
-    [SECRET_KEYS.POLLINATIONS]: '#api_key_pollinations',
-    [SECRET_KEYS.WORKERS_AI]: '#api_key_workers_ai',
 };
 
 const getLabel = () => moment().format('L LT');
-
-/**
- * Resolves the secret key based on the selected API, chat completion source, and text completion type.
- * @returns {string|null} The secret key corresponding to the selected API, or null if no key is found.
- */
-export function resolveSecretKey() {
-    const { mainApi, chatCompletionSettings, textCompletionSettings } = SillyTavern.getContext();
-    const chatCompletionSource = chatCompletionSettings.chat_completion_source;
-    const textCompletionType = textCompletionSettings.type;
-
-    if (mainApi === 'koboldhorde') {
-        return SECRET_KEYS.HORDE;
-    }
-
-    if (mainApi === 'novel') {
-        return SECRET_KEYS.NOVEL;
-    }
-
-    if (mainApi === 'textgenerationwebui') {
-        const [key] = Object.entries(textgen_types).find(([, value]) => value === textCompletionType) ?? [null];
-        if (key && SECRET_KEYS[key]) {
-            return SECRET_KEYS[key];
-        }
-    }
-
-    if (mainApi === 'openai') {
-        if (chatCompletionSource === chat_completion_sources.VERTEXAI) {
-            switch (chatCompletionSettings.vertexai_auth_mode) {
-                case 'express':
-                    return SECRET_KEYS.VERTEXAI;
-                case 'full':
-                    return SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT;
-            }
-        }
-
-        const [key] = Object.entries(chat_completion_sources).find(([, value]) => value === chatCompletionSource) ?? [null];
-        if (key && SECRET_KEYS[key]) {
-            return SECRET_KEYS[key];
-        }
-    }
-
-    return null;
-}
 
 /**
  * Gets the label of a secret by its ID.
@@ -347,6 +261,7 @@ export let secret_state = {};
  * @return {Promise<string?>} The ID of the newly created secret key, or null if no value is provided.
  */
 export async function writeSecret(key, value, label, { allowEmpty } = {}) {
+    if (!isBusinessSecret(key)) throw new Error('Manage model access in Nimi Center.');
     try {
         if (!value && !allowEmpty) {
             console.warn(`No value provided for ${key} in writeSecret, redirecting to deleteSecret`);
@@ -499,111 +414,6 @@ export async function renameSecret(key, id, label) {
 }
 
 /**
- * Generates a storage key for the PKCE code verifier for a given source.
- * @param {string} source Source for which to generate the storage key (e.g. 'openrouter')
- * @returns {string} The storage key for the PKCE code verifier for a given source.
- */
-const getVerifierKey = (source) => `${getCurrentUserHandle()}_${source}_code_verifier`;
-
-/**
- * Generates a code challenge for PKCE authentication flows.
- * @param {string} input Input secret string to generate the code challenge from.
- * @returns {string} S256 code challenge generated from the input string, encoded in base64url format.
- */
-const generateChallenge = (input) => {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(input);
-    const hashBytes = sha256.array(data);
-    return btoa(String.fromCharCode(...hashBytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-};
-
-/**
- * Redirects the user to authorize OpenRouter.
- */
-async function authorizeOpenRouter() {
-    if (secret_state[SECRET_KEYS.OPENROUTER]) {
-        const confirmed = await Popup.show.confirm(t`OpenRouter API key already exists`, t`Do you really wish to create a new OpenRouter key? Your existing key will not be deleted.`);
-        if (!confirmed) {
-            return;
-        }
-    }
-
-    // Generate a PKCE code verifier and code challenge
-    const codeVerifier = uuidv4() + uuidv4();
-    const codeChallenge = generateChallenge(codeVerifier);
-    accountStorage.setItem(getVerifierKey('openrouter'), codeVerifier);
-    await saveSettings();
-
-    // Redirect to OpenRouter authorization URL with the code challenge and callback URL
-    const redirectUrl = new URL('/callback/openrouter', window.location.origin);
-    const openRouterUrl = `https://openrouter.ai/auth?callback_url=${encodeURIComponent(redirectUrl.toString())}&code_challenge=${codeChallenge}&code_challenge_method=S256`;
-    location.href = openRouterUrl;
-}
-
-/**
- * Checks if the OpenRouter authorization code is present in the URL, and if so, exchanges it for an API key.
- * @returns {Promise<void>}
- */
-export async function checkOpenRouterAuth() {
-    const params = new URLSearchParams(location.search);
-    const source = params.get('source');
-    if (source === 'openrouter') {
-        const query = new URLSearchParams(params.get('query'));
-        try {
-            const code = query.get('code');
-            if (!code) {
-                throw new Error('OpenRouter authorization code not found in URL');
-            }
-
-            const codeVerifier = accountStorage.getItem(getVerifierKey('openrouter'));
-            if (!codeVerifier) {
-                throw new Error('OpenRouter code verifier not found in accountStorage');
-            }
-
-            const response = await fetch('https://openrouter.ai/api/v1/auth/keys', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    code: code,
-                    code_verifier: codeVerifier,
-                    code_challenge_method: 'S256',
-                }),
-            });
-
-            if (!response.ok) {
-                throw new Error('OpenRouter exchange error');
-            }
-
-            const data = await response.json();
-            if (!data || !data.key) {
-                throw new Error('OpenRouter invalid response');
-            }
-
-            await writeSecret(SECRET_KEYS.OPENROUTER, data.key);
-
-            if (secret_state[SECRET_KEYS.OPENROUTER]) {
-                toastr.success('OpenRouter token saved');
-            } else {
-                throw new Error('OpenRouter token not saved');
-            }
-        } catch (err) {
-            toastr.error('Could not verify OpenRouter token. Please try again.');
-            console.error('OpenRouter OAuth error:', err);
-        } finally {
-            // Remove the code from the URL
-            const currentUrl = window.location.href;
-            const urlWithoutSearchParams = currentUrl.split('?')[0];
-            window.history.pushState({}, '', urlWithoutSearchParams);
-        }
-    }
-
-    // Clean-up any code verifiers that might be left in accountStorage from abandoned auth flows
-    accountStorage.removeItem(getVerifierKey('openrouter'));
-}
-
-/**
  * Updates the input data lists for secret keys for autocomplete functionality.
  */
 function updateInputDataLists() {
@@ -752,10 +562,10 @@ async function openKeyManagerDialog(key) {
 }
 
 function registerSecretSlashCommands() {
-    const secretKeyEnumProvider = () => Object.values(SECRET_KEYS).map(key => new SlashCommandEnumValue(key, FRIENDLY_NAMES[key] || key, enumTypes.name, enumIcons.key));
+    const secretKeyEnumProvider = () => Object.values(SECRET_KEYS).filter(isBusinessSecret).map(key => new SlashCommandEnumValue(key, FRIENDLY_NAMES[key] || key, enumTypes.name, enumIcons.key));
     const secretIdEnumProvider = (/** @type {SlashCommandExecutor} */ executor, /** @type {SlashCommandScope} */ _scope) => {
-        const key = executor?.namedArgumentList?.find(x => x.name === 'key')?.value?.toString() || resolveSecretKey();
-        if (!key || !secret_state[key] || !Array.isArray(secret_state[key]) || secret_state[key].length === 0) {
+        const key = executor?.namedArgumentList?.find(x => x.name === 'key')?.value?.toString();
+        if (!isBusinessSecret(key) || !secret_state[key] || !Array.isArray(secret_state[key]) || secret_state[key].length === 0) {
             return [];
         }
 
@@ -779,8 +589,8 @@ function registerSecretSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'key',
-                description: t`The key to get the secret ID for. If not provided, will use the currently active API secrets.`,
-                isRequired: false,
+                description: t`The key to get the secret ID for.`,
+                isRequired: true,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumProvider: secretKeyEnumProvider,
             }),
@@ -796,11 +606,11 @@ function registerSecretSlashCommands() {
         callback: async (args, value) => {
             const quiet = isTrueBoolean(args?.quiet?.toString());
             const id = value?.toString()?.trim();
-            const key = args?.key?.toString()?.trim() || resolveSecretKey();
+            const key = args?.key?.toString()?.trim();
 
-            if (!key) {
+            if (!isBusinessSecret(key)) {
                 if (!quiet) {
-                    toastr.error(t`No secret key provided, and the key can't be resolved for the currently selected API type.`);
+                    toastr.error(t`Specify a search or extension credential. Manage model access in Nimi Center.`);
                 }
                 return '';
             }
@@ -855,8 +665,8 @@ function registerSecretSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'key',
-                description: t`The key to delete the secret from. If not provided, will use the currently active API secrets.`,
-                isRequired: false,
+                description: t`The key to delete the secret from.`,
+                isRequired: true,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumProvider: secretKeyEnumProvider,
             }),
@@ -872,11 +682,11 @@ function registerSecretSlashCommands() {
         callback: async (args, value) => {
             const quiet = isTrueBoolean(args?.quiet?.toString());
             const id = value?.toString()?.trim();
-            const key = args?.key?.toString()?.trim() || resolveSecretKey();
+            const key = args?.key?.toString()?.trim();
 
-            if (!key) {
+            if (!isBusinessSecret(key)) {
                 if (!quiet) {
-                    toastr.error(t`No secret key provided, and the key can't be resolved for the currently selected API type.`);
+                    toastr.error(t`Specify a search or extension credential. Manage model access in Nimi Center.`);
                 }
                 return '';
             }
@@ -921,8 +731,8 @@ function registerSecretSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'key',
-                description: t`The key to write the secret to. If not provided, will use the currently active API secrets.`,
-                isRequired: false,
+                description: t`The key to write the secret to.`,
+                isRequired: true,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumProvider: secretKeyEnumProvider,
             }),
@@ -950,11 +760,11 @@ function registerSecretSlashCommands() {
         callback: async (args, value) => {
             const quiet = isTrueBoolean(args?.quiet?.toString());
             const allowEmpty = isTrueBoolean(args?.empty?.toString());
-            const key = args?.key?.toString()?.trim() || resolveSecretKey();
+            const key = args?.key?.toString()?.trim();
 
-            if (!key) {
+            if (!isBusinessSecret(key)) {
                 if (!quiet) {
-                    toastr.error(t`No secret key provided, and the key can't be resolved for the currently selected API type.`);
+                    toastr.error(t`Specify a search or extension credential. Manage model access in Nimi Center.`);
                 }
                 return '';
             }
@@ -999,8 +809,8 @@ function registerSecretSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'key',
-                description: t`The key to rename the secret in. If not provided, will use the currently active API secrets.`,
-                isRequired: false,
+                description: t`The key to rename the secret in.`,
+                isRequired: true,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumProvider: secretKeyEnumProvider,
             }),
@@ -1020,12 +830,12 @@ function registerSecretSlashCommands() {
         ],
         callback: async (args, value) => {
             const quiet = isTrueBoolean(args?.quiet?.toString());
-            const key = args?.key?.toString()?.trim() || resolveSecretKey();
+            const key = args?.key?.toString()?.trim();
             const id = args?.id?.toString()?.trim();
 
-            if (!key) {
+            if (!isBusinessSecret(key)) {
                 if (!quiet) {
-                    toastr.error(t`No secret key provided, and the key can't be resolved for the currently selected API type.`);
+                    toastr.error(t`Specify a search or extension credential. Manage model access in Nimi Center.`);
                 }
                 return '';
             }
@@ -1079,8 +889,8 @@ function registerSecretSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'key',
-                description: t`The key to read the secret from. If not provided, will use the currently active API secrets.`,
-                isRequired: false,
+                description: t`The key to read the secret from.`,
+                isRequired: true,
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumProvider: secretKeyEnumProvider,
             }),
@@ -1095,12 +905,12 @@ function registerSecretSlashCommands() {
         ],
         callback: async (args, value) => {
             const quiet = isTrueBoolean(args?.quiet?.toString());
-            const key = args?.key?.toString()?.trim() || resolveSecretKey();
+            const key = args?.key?.toString()?.trim();
             const id = value?.toString()?.trim();
 
-            if (!key) {
+            if (!isBusinessSecret(key)) {
                 if (!quiet) {
-                    toastr.error(t`No secret key provided, and the key can't be resolved for the currently selected API type.`);
+                    toastr.error(t`Specify a search or extension credential. Manage model access in Nimi Center.`);
                 }
                 return '';
             }
@@ -1138,7 +948,7 @@ export async function initSecrets() {
     $('#viewSecrets').on('click', viewSecrets);
     $(document).on('click', '.manage-api-keys', async function () {
         const key = $(this).data('key');
-        if (!key || !Object.values(SECRET_KEYS).includes(key)) {
+        if (!isBusinessSecret(key)) {
             console.error('Invalid key for manage-api-keys:', key);
             return;
         }
@@ -1166,128 +976,6 @@ export async function initSecrets() {
 
         const warningElement = $(`[data-for="${id}"]`);
         warningElement.toggle(value.length > 0);
-    });
-    $('.openrouter_authorize').on('click', authorizeOpenRouter);
-    $(document).on('click', '.openrouter_view_credits', async function (event) {
-        event.preventDefault();
-        const display = $(this).siblings('.openrouter_credits_display').first();
-        display.text(t`Loading…`);
-        try {
-            const response = await fetch('/api/openrouter/credits', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-            });
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-            const data = await response.json();
-            if (typeof data.remaining !== 'number') {
-                throw new Error('Invalid response');
-            }
-            display.text(`$${data.remaining.toFixed(2)}`);
-        } catch (error) {
-            console.error('Failed to fetch OpenRouter credits:', error);
-            display.text('');
-            toastr.error(t`Could not fetch OpenRouter credits. Please try again.`);
-        }
-    });
-
-    const formatNanoGptNumber = (num, decimals = null) => {
-        const number = Number(num);
-        if (!Number.isFinite(number)) return decimals === null ? '0' : (0).toFixed(decimals);
-        if (decimals !== null) return number.toFixed(decimals);
-        if (number >= 1000000) return (number / 1000000).toFixed(1) + 'M';
-        if (number >= 1000) return (number / 1000).toFixed(1) + 'K';
-        return number.toString();
-    };
-
-    const createNanoGptCreditsPopup = (credits) => {
-        const root = $('<div class="nanogpt-credits-popup"></div>');
-        root.append($('<h3></h3>').text(t`NanoGPT Credits & Usage`));
-
-        const rows = [
-            [t`USD`, `$${formatNanoGptNumber(credits.usdBalance, 2)}`],
-            [t`NANO`, formatNanoGptNumber(credits.nanoBalance, 3)],
-        ];
-
-        const addUsage = (label, usage, limit) => {
-            if (usage) {
-                rows.push([label, t`${formatNanoGptNumber(usage.used)} / ${formatNanoGptNumber(limit)} (${formatNanoGptNumber(usage.remaining)} left)`]);
-            }
-        };
-
-        if (credits.subscription?.active) {
-            const sub = credits.subscription;
-            const subEndDate = sub.period?.currentPeriodEnd ? moment(sub.period.currentPeriodEnd).format('LL') : t`Unknown`;
-            rows.push([t`Sub`, t`Active (until ${subEndDate})`]);
-            addUsage(t`Tokens/wk`, sub.weekly_tokens, sub.limits?.weeklyInputTokens);
-            addUsage(t`Tokens/day`, sub.daily_tokens, sub.limits?.dailyInputTokens);
-            addUsage(t`Images/day`, sub.daily_images, sub.limits?.dailyImages);
-        }
-
-        for (const [label, value] of rows) {
-            root.append($('<div></div>').text(label));
-            root.append($('<div></div>').text(value));
-        }
-
-        return root;
-    };
-
-    $(document).on('click', '.nanogpt_view_credits', async function (event) {
-        event.preventDefault();
-        const display = $(this).siblings('.nanogpt_credits_display').first();
-        display.empty().text(t`Loading…`);
-
-        try {
-            const response = await fetch('/api/nanogpt/credits', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-            });
-
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-
-            const data = await response.json();
-
-            const usdBalance = Number(data.usd_balance);
-            const nanoBalance = Number(data.nano_balance);
-            if (!Number.isFinite(usdBalance) || !Number.isFinite(nanoBalance)) {
-                throw new Error('Invalid response');
-            }
-
-            let balances = [`$${formatNanoGptNumber(usdBalance, 2)}`];
-            if (nanoBalance > 0) {
-                balances.push(`${formatNanoGptNumber(nanoBalance, 3)} NANO`);
-            }
-            let shortInlineText = balances.join(' | ');
-
-            if (data.subscription?.active) {
-                shortInlineText += ` | ${t`Sub Active`}`;
-            }
-
-            display.empty().text(shortInlineText + ' ');
-
-            const infoBtn = $('<i class="fa-solid fa-circle-info cursor-pointer nanogpt_info_btn"></i>');
-            infoBtn.attr('title', t`View details`);
-            infoBtn.data('credits', {
-                usdBalance,
-                nanoBalance,
-                subscription: data.subscription,
-            });
-            display.append(infoBtn);
-        } catch (error) {
-            console.error('Failed to fetch NanoGPT credits:', error);
-            display.empty().text('');
-            toastr.error(t`Could not fetch NanoGPT credits. Please try again.`);
-        }
-    });
-
-    $(document).on('click', '.nanogpt_info_btn', async function () {
-        const credits = $(this).data('credits');
-        if (credits) {
-            await callGenericPopup(createNanoGptCreditsPopup(credits), POPUP_TYPE.TEXT);
-        }
     });
     registerSecretSlashCommands();
 }
