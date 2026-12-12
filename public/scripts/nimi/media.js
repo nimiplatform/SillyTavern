@@ -1,11 +1,15 @@
 import { getRequestHeaders } from '../../script.js';
-import { beginNimiOperation, getNimiClient, requireNimiCapability, getNimiResourceIdentity, observeNimiMediaJob } from './platform.bundle.js';
+import { beginNimiOperation, getNimiClient, requireNimiCapability, getNimiResourceIdentity, observeNimiMediaJob, slotIdForContract } from './platform.bundle.js';
 import { serializeNimi } from './history.js';
 import { sendNimiText } from './text.js';
 import { toSdkInput, toSdkOptions } from './mobile-bridge.js';
 
-const contracts = { 'image-generate': 'image.generate', 'speech-synthesize': 'audio.synthesize', 'speech-transcribe': 'audio.transcribe', 'voice-create': 'voice.create' };
-const slotIds = { 'image-generate': 'image', 'speech-synthesize': 'speech', 'speech-transcribe': 'transcribe', 'voice-create': 'speech' };
+const contracts = { 'image-generate': 'image.generate', 'speech-synthesize': 'audio.synthesize', 'speech-transcribe': 'audio.transcribe' };
+function mediaContract(type) {
+    const contract = contracts[type];
+    if (!contract) throw new Error(`Unsupported media task: ${type}`);
+    return contract;
+}
 const jobMetadata = job => ({ ...job, artifacts: job.artifacts.map(({ bytes: _bytes, ...artifact }) => artifact) });
 function base64(bytes) {
     let text = '';
@@ -47,21 +51,25 @@ async function finishJob(id, response, operation, previousError) {
     operation.guard();
     return record;
 }
+/**
+ * @param {import('@nimiplatform/sdk/app').NimiLocalAppScenarioJobSpec} spec
+ * @param {{ signal?: AbortSignal, onSubmitted?: (job: import('@nimiplatform/sdk/app').NimiLocalAppScenarioJob) => void, inputAssets?: object[] }} [options]
+ */
 export async function runNimiMediaJob(spec, { signal, onSubmitted, inputAssets = [] } = {}) {
+    const contract = mediaContract(spec.type);
+    const slotId = slotIdForContract(contract);
     const operation = beginNimiOperation(signal);
     const id = crypto.randomUUID();
-    const clientSubmissionId = spec.type === 'music-generate' ? crypto.randomUUID() : undefined;
-    const slotId = slotIds[spec.type] || 'main';
     let job;
     try {
-        const selection = await requireNimiCapability(contracts[spec.type]);
+        const selection = await requireNimiCapability(contract);
         operation.guard();
         const inputs = [...inputAssets];
-        await saveRecord(id, { status: 'submitting', clientSubmissionId, scenarioType: spec.type, resourceIdentity: getNimiResourceIdentity(selection), input: spec }, inputs, operation.signal);
+        await saveRecord(id, { status: 'submitting', clientSubmissionId: id, scenarioType: spec.type, resourceIdentity: getNimiResourceIdentity(selection), input: spec }, inputs, operation.signal);
         operation.guard();
         const submitOptions = {
             selection: { slotId },
-            ...(clientSubmissionId ? { clientSubmissionId } : {}),
+            clientSubmissionId: id,
         };
         const submitted = await getNimiClient().ai.scenarioJobs.submit(toSdkInput(spec), toSdkInput(submitOptions));
         job = submitted.job;
@@ -96,7 +104,7 @@ export async function recoverNimiMediaRecord(record) {
         const response = jobId ? await getNimiClient().ai.scenarioJobs.get(jobId)
             : await getNimiClient().ai.scenarioJobs.lookupSubmission(record.clientSubmissionId);
         operation.guard();
-        const slotId = slotIds[record.scenarioType || record.job?.scenarioType] || undefined;
+        const slotId = slotIdForContract(mediaContract(response.job.scenarioType));
         return await finishJob(record.id, await observeJob(response.job, operation, slotId), operation, record.error);
     } finally { operation.end(); }
 }
@@ -137,12 +145,17 @@ export async function generateNimiImage(prompt, negativePrompt, settings, signal
     } finally { operation.end(); }
 }
 export async function synthesizeNimiSpeech(text, voiceId, settings, signal) {
+    /** @type {Extract<import('@nimiplatform/sdk/app').NimiLocalAppScenarioJobSpec, { type: 'speech-synthesize' }>['voiceRef']} */
     const voiceRef = voiceId?.startsWith('asset:') ? { type: 'voice-asset', id: voiceId.slice(6) }
         : voiceId?.startsWith('preset:') ? { type: 'preset', id: voiceId.slice(7) } : null;
     return runNimiMediaJob({ type: 'speech-synthesize', text, language: settings.language || '', audioFormat: settings.audioFormat || 'mp3',
         ...(settings.speed !== undefined && Number(settings.speed) !== 1 ? { speed: Number(settings.speed) } : {}), emotion: '', voiceRef,
         timingMode: 'none', voiceRenderHints: null }, { signal });
 }
+/**
+ * @param {Blob} blob
+ * @param {{ language?: string, timestamps?: boolean, signal?: AbortSignal }} [options]
+ */
 export async function transcribeNimiAudio(blob, { language = '', timestamps = false, signal } = {}) {
     const operation = beginNimiOperation(signal);
     try {
@@ -175,7 +188,7 @@ export async function captionNimiMedia(fileData, prompt) {
             : { type, [type]: { url: fileData } };
         const data = await sendNimiText('quiet', { stream: false, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, part] }] }, operation.signal);
         operation.guard();
-        if (data.nimi.result.finishReason !== 'stop') throw new Error('Nimi did not finish the media description.');
+        if (typeof data === 'function' || data.nimi.result.finishReason !== 'stop') throw new Error('Nimi did not finish the media description.');
         const response = await fetch(fileData, { signal: operation.signal });
         const blob = await response.blob();
         const bytes = new Uint8Array(await blob.arrayBuffer());

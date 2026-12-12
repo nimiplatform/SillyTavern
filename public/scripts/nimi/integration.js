@@ -1,6 +1,7 @@
 import { chat, characters, this_chid, getCurrentChatId, eventSource, event_types, setOnlineStatus, saveChatConditional, saveSettingsDebounced } from '../../script.js';
 import { selected_group } from '../group-chats.js';
 import { oai_settings, refreshNimiContextBudget } from '../openai.js';
+import { isNimiMobile } from './mobile-bridge.js';
 import { configureScopeReader, cancelNimiWork, refreshNimiConfig, getNimiSelection, getNimiModelLabel } from './platform.bundle.js';
 import { resetNimiReplay, configureNimiReceiptResolver } from './history.js';
 import { mountNimiMediaControls } from './media-controls.js';
@@ -13,12 +14,16 @@ export function initNimiIntegration() {
     initialized = true;
     configureNimiReceiptResolver(id => {
         for (const message of chat) {
-            if (message.extra?.nimi?.id === id) return message.extra.nimi;
-            for (const swipe of message.swipe_info || []) if (swipe.extra?.nimi?.id === id) return swipe.extra.nimi;
+            const current = message.extra?.nimi;
+            if (current?.id === id) return current;
+            for (const swipe of message.swipe_info || []) {
+                const receipt = swipe.extra?.nimi;
+                if (receipt?.id === id) return receipt;
+            }
         }
         return null;
     });
-    configureScopeReader(() => JSON.stringify([selected_group, selected_group ? null : this_chid, selected_group ? null : characters[this_chid]?.avatar, getCurrentChatId()]));
+    configureScopeReader(() => JSON.stringify([selected_group, selected_group ? null : this_chid, selected_group || this_chid === undefined ? null : characters[this_chid]?.avatar, getCurrentChatId()]));
     eventSource.on(event_types.CHAT_CHANGED, () => cancelNimiWork('Chat changed'));
     window.addEventListener('nimi-model-context-change', async () => { resetNimiReplay(chat); await saveChatConditional(); });
     // ST owns the editor's following save; keep this invalidation synchronous.
@@ -33,7 +38,11 @@ export function initNimiIntegration() {
     // filters otherwise hide these controls when the Nimi source is selected.
     for (const id of ['openai_function_calling', 'seed_openai', 'temp_openai', 'top_p_openai', 'freq_pen_openai', 'pres_pen_openai', 'top_k_openai']) {
         const block = document.getElementById(id)?.closest('[data-source]');
-        if (block) { const sources = block.dataset.source.split(','); if (!sources.includes('nimi')) sources.push('nimi'); block.dataset.source = sources.join(','); $(block).data('source', block.dataset.source).show(); }
+        if (!(block instanceof HTMLElement) || !block.dataset.source) continue;
+        const sources = block.dataset.source.split(',');
+        if (!sources.includes('nimi')) sources.push('nimi');
+        block.dataset.source = sources.join(',');
+        $(block).data('source', block.dataset.source).show();
     }
     const panel = document.getElementById('rm_api_block');
     if (panel) {
@@ -82,7 +91,9 @@ export function initNimiIntegration() {
             }
         }
         retry.addEventListener('click', refresh);
-        document.addEventListener('nimi:slot-change', refresh);
+        const shellDocument = isNimiMobile() ? window.parent.document : document;
+        shellDocument.addEventListener('nimi:slot-change', refresh);
+        window.addEventListener('pagehide', () => shellDocument.removeEventListener('nimi:slot-change', refresh), { once: true });
         document.addEventListener('nimi:scope-change', refresh);
         if (document.body.dataset.nimiWebSession === 'true') {
             document.getElementById('API-status-top')?.addEventListener('click', refresh);
@@ -95,6 +106,9 @@ export function initNimiIntegration() {
     const unavailable = ['#request_token_probabilities', '#openai_show_thoughts', '#openai_reasoning_effort', '#openai_verbosity', '#openai_enable_web_search', '#openai_request_images', '#character_names_completion', '#continue_prefill'];
     for (const selector of unavailable) {
         const control = document.querySelector(selector);
-        if (control) { control.disabled = true; control.title = 'This option is unavailable for this chat connection.'; }
+        if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement) {
+            control.disabled = true;
+            control.title = 'This option is unavailable for this chat connection.';
+        }
     }
 }

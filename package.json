@@ -196,6 +196,8 @@
     "@types/node-persist": "^3.1.8",
     "@types/png-chunk-text": "^1.0.3",
     "@types/png-chunks-extract": "^1.0.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "@types/response-time": "^2.3.9",
     "@types/select2": "^4.0.63",
     "@types/toastr": "^2.1.43",

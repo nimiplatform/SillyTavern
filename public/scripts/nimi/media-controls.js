@@ -29,8 +29,8 @@ export function mountNimiMediaControls(container) {
             if (transcript.status === 'transcribed') {
                 const insert = document.createElement('button'); insert.type = 'button'; insert.className = 'menu_button'; insert.textContent = 'Insert into message';
                 insert.addEventListener('click', () => {
-                    try { assertNimiScope(scope); } catch (error) { toastr.error(error.message); return; }
-                    const draft = document.getElementById('send_textarea');
+                    try { assertNimiScope(scope); } catch (error) { output.textContent = error.message; return; }
+                    const draft = /** @type {HTMLTextAreaElement} */ (document.getElementById('send_textarea'));
                     draft.value = [draft.value, transcript.text].filter(Boolean).join('\n');
                     draft.dispatchEvent(new Event('input', { bubbles: true }));
                 }); output.append(insert);
@@ -53,7 +53,10 @@ export function mountNimiMediaControls(container) {
                 const row = document.createElement('div');
                 const label = document.createElement('p'); label.textContent = `${record.scenarioType || record.job?.scenarioType} · ${record.status}`;
                 row.append(label);
-                if (record.error?.message) { const error = document.createElement('p'); error.textContent = record.error.message; row.append(error); }
+                const issue = document.createElement('div');
+                issue.setAttribute('role', 'alert');
+                issue.textContent = record.error?.message || '';
+                row.append(issue);
                 const resultText = record.caption || record.job?.transcription?.text;
                 if (resultText) { const text = document.createElement('p'); text.textContent = resultText; row.append(text); }
                 for (const asset of [...record.assets, ...(record.inputAssets || [])]) {
@@ -78,7 +81,7 @@ export function mountNimiMediaControls(container) {
                                 await eventSource.emit(event_types.MESSAGE_RECEIVED, context.chat.length - 1);
                                 assertNimiScope(scope);
                                 await context.saveChat(); await refresh.click();
-                            } catch (error) { toastr.error(error.message, 'Image edit failed'); } finally { edit.disabled = false; }
+                            } catch (error) { issue.textContent = `Image edit failed: ${error.message}`; } finally { edit.disabled = false; }
                         }); row.append(edit);
                     }
                 }
@@ -86,7 +89,7 @@ export function mountNimiMediaControls(container) {
                     const recover = document.createElement('button'); recover.type = 'button'; recover.className = 'menu_button'; recover.textContent = 'Check progress';
                     recover.addEventListener('click', async () => {
                         recover.disabled = true;
-                        try { await recoverNimiMediaRecord(record); refresh.click(); } catch (error) { toastr.error(error.message, 'Could not retrieve the result'); } finally { recover.disabled = false; }
+                        try { await recoverNimiMediaRecord(record); refresh.click(); } catch (error) { issue.textContent = `Could not retrieve the result: ${error.message}`; } finally { recover.disabled = false; }
                     }); row.append(recover);
                 }
                 library.append(row);

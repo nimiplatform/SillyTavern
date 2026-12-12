@@ -8,16 +8,19 @@ import { ScenarioType } from '@nimiplatform/sdk/runtime/generated';
 import { getNimiShell } from '@nimiplatform/app-shell';
 import { planAppAiChatReplay } from '@nimiplatform/kit/features/chat/runtime';
 
+/** @type {import('@nimiplatform/app-shell').NimiShellBootstrap | undefined} */
 const SHELL_BOOTSTRAP = typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== 'undefined' ? __NIMI_APP_SHELL_BOOTSTRAP__ : undefined;
 export const APP_ID = SHELL_BOOTSTRAP?.appId ?? '';
-export const DECLARED_AI_SLOTS = Object.freeze(SHELL_BOOTSTRAP?.aiSlots ?? []);
+export const DECLARED_AI_SLOTS = Object.freeze([...(SHELL_BOOTSTRAP?.aiSlots ?? [])]);
 export const CAPABILITIES = DECLARED_AI_SLOTS.map(slot => slot.capabilityContract);
 export const SLOT_BY_CONTRACT = Object.freeze(
     Object.fromEntries(DECLARED_AI_SLOTS.map(slot => [slot.capabilityContract, slot.slotId])),
 );
 
 export function slotIdForContract(contract = 'text.generate') {
-    return SLOT_BY_CONTRACT[contract] || 'main';
+    const slotId = SLOT_BY_CONTRACT[contract];
+    if (!slotId) throw new Error(`No model slot is declared for ${contract}.`);
+    return slotId;
 }
 
 export { createNimiLocalAppTextModel, planAppAiChatReplay };
@@ -31,9 +34,7 @@ export function createNimiPlatform({
     },
     disposeDesktopShell = () => {},
 } = {}) {
-    let snapshot = null;
     const slotSnapshots = new Map();
-    let configRefresh;
     let scopeReader = () => '';
     let epoch = 0;
     const operations = new Set();
@@ -54,13 +55,12 @@ export function createNimiPlatform({
             'image-generate': ScenarioType.IMAGE_GENERATE,
             'speech-synthesize': ScenarioType.SPEECH_SYNTHESIZE,
             'speech-transcribe': ScenarioType.SPEECH_TRANSCRIBE,
-            'voice-create': ScenarioType.VOICE_CREATE,
         }[job.scenarioType];
         if (scenarioType === undefined) throw new Error('Unsupported SillyTavern media Job.');
         await observeNimiRuntimeScenarioJob({
             ai: createNimiLocalAppRuntimeScenarioJobClient(
                 getNimiClient().ai,
-                slotId ? { selection: { slotId } } : undefined,
+                { selection: { slotId } },
             ),
             jobId: job.jobId,
             scenarioType,
@@ -104,15 +104,11 @@ export function createNimiPlatform({
     }
 
     function getNimiSnapshot(contract = 'text.generate') {
-        const slotId = slotIdForContract(contract);
-        return slotSnapshots.get(slotId) ?? snapshot;
+        return slotSnapshots.get(slotIdForContract(contract));
     }
 
     function getNimiSelection(contract = 'text.generate') {
-        const slotId = slotIdForContract(contract);
-        const slotSnap = slotSnapshots.get(slotId);
-        return slotSnap?.effectiveSelections?.find(item => item.capabilityContract === contract)
-            ?? snapshot?.effectiveSelections?.find(item => item.capabilityContract === contract);
+        return getNimiSnapshot(contract)?.effectiveSelections.find(item => item.capabilityContract === contract);
     }
 
     function getNimiModelLabel() {
@@ -133,20 +129,21 @@ export function createNimiPlatform({
         if (resource.oneofKind === 'external') {
             return JSON.stringify(['external', resource.external.executor.executorRef, resource.external.target.targetRef]);
         }
-        return JSON.stringify(['cloud', resource.cloud.connector.connectorRef, resource.cloud.target.implementation, resource.cloud.target.providerModelTarget]);
+        const target = resource.cloud.target.target;
+        return JSON.stringify(['cloud', resource.cloud.connector.connectorRef, target.provider, target.modelId, target.wireDialect, target.providerBindingId]);
     }
 
     function nimiSupports(feature, contract = 'text.generate') {
-        const resource = getNimiSelection(contract)?.resource;
-        const features = resource?.oneofKind === 'local'
+        const selection = getNimiSelection(contract);
+        if (selection?.state !== 'ready') return false;
+        const resource = selection.resource;
+        const features = resource.oneofKind === 'local'
             ? resource.local.configuredFeatures
-            : resource?.oneofKind === 'cloud'
-                ? resource.cloud.target.supportedFeatures
-                : [];
-        return features?.includes(feature) ?? false;
+            : resource[resource.oneofKind].target.supportedFeatures;
+        return features.includes(feature);
     }
 
-    async function readNimiConfig() {
+    async function refreshNimiConfig(contract) {
         if (isNimiWeb()) {
             getSillyWebScope();
         } else {
@@ -155,7 +152,6 @@ export function createNimiPlatform({
             if (activeClient.auth?.status) {
                 const auth = await activeClient.auth.status();
                 if (!auth.sessionBound) {
-                    snapshot = null;
                     slotSnapshots.clear();
                     cancelNimiWork(auth.reasonCode);
                     throw Object.assign(
@@ -165,42 +161,30 @@ export function createNimiPlatform({
                 }
             }
         }
-        const previousIdentity = getNimiResourceIdentity();
         const activeClient = getNimiClient();
+        const required = slotIdForContract(contract);
+        const slots = contract ? [required] : DECLARED_AI_SLOTS.map(slot => slot.slotId);
         const results = await Promise.allSettled(
-            DECLARED_AI_SLOTS.map(async (slot) => [slot.slotId, await activeClient.aiConfig.get(toSdkInput({ slotId: slot.slotId }))]),
+            slots.map(slotId => activeClient.aiConfig.get(toSdkInput({ slotId }))),
         );
-        const nextBySlot = new Map();
-        for (const entry of results) {
-            if (entry.status === 'fulfilled') {
-                nextBySlot.set(entry.value[0], entry.value[1]);
-            }
+        if (getNimiClient() !== activeClient) throw new DOMException('The active workspace changed.', 'AbortError');
+
+        const previousIdentity = getNimiResourceIdentity();
+        for (const [index, result] of results.entries()) {
+            if (result.status === 'fulfilled') slotSnapshots.set(slots[index], result.value);
+            else slotSnapshots.delete(slots[index]);
         }
-        const mainSnapshot = nextBySlot.get('main') ?? await activeClient.aiConfig.get(toSdkInput({ slotId: 'main' }));
-        nextBySlot.set('main', mainSnapshot);
-
-        const serializedBefore = JSON.stringify(Object.fromEntries(slotSnapshots));
-        const serializedAfter = JSON.stringify(Object.fromEntries(nextBySlot));
-        if (serializedBefore === serializedAfter && snapshot) return snapshot;
-
-        slotSnapshots.clear();
-        for (const [key, value] of nextBySlot) slotSnapshots.set(key, value);
-        snapshot = mainSnapshot;
-
         if (previousIdentity && previousIdentity !== getNimiResourceIdentity()) {
             cancelNimiWork('Text resource changed');
             window.dispatchEvent(new Event('nimi-model-context-change'));
         }
-        return snapshot;
-    }
-
-    function refreshNimiConfig() {
-        configRefresh ??= readNimiConfig().finally(() => { configRefresh = undefined; });
-        return configRefresh;
+        const result = results[slots.indexOf(required)];
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
     }
 
     async function requireNimiCapability(contract) {
-        await refreshNimiConfig();
+        await refreshNimiConfig(contract);
         const selection = getNimiSelection(contract);
         if (selection?.state !== 'ready') {
             throw new Error(`${contract}: ${selection?.reasons?.join(', ') || 'Configure this capability in Nimi AI settings.'}`);

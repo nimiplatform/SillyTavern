@@ -1,7 +1,7 @@
 /* global __NIMI_APP_MOBILE_CONFIG__, __NIMI_APP_SHELL_BOOTSTRAP__ */
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createMobileNimiAppSession } from '@nimiplatform/app-shell/mobile';
+import { createMobileNimiAppSession, ensureNimiShellMounted, installNimiShellPreload } from '@nimiplatform/app-shell/mobile';
 import { MobileWorkspaceState } from './mobile-state.js';
 import { saveAndroidFile, saveAndroidStream, savedFileMessage } from './mobile-save.js';
 
@@ -10,6 +10,14 @@ const MOBILE_TUNNEL_ROUTES = MOBILE_REMOTE_ACCESS?.mode === 'pc-app-tunnel'
     ? (MOBILE_REMOTE_ACCESS.routes ?? [])
     : [];
 
+const bootstrap = document.createElement('script');
+bootstrap.id = 'nimi-shell-bootstrap';
+bootstrap.type = 'application/json';
+bootstrap.textContent = JSON.stringify(__NIMI_APP_SHELL_BOOTSTRAP__);
+document.head.append(bootstrap);
+installNimiShellPreload(window, { bootstrap: __NIMI_APP_SHELL_BOOTSTRAP__ });
+const shell = ensureNimiShellMounted(document);
+if (!shell) throw new Error('Unable to open the mobile workspace.');
 const session = createMobileNimiAppSession({
     ...__NIMI_APP_MOBILE_CONFIG__,
     enableTunnel: true,
@@ -116,45 +124,17 @@ function IdentityWorkspace({ identity, snapshot }) {
 function App() {
     const snapshot = useMobileSessionSnapshot();
     const identity = snapshot.identity.status === 'signed-in' ? snapshot.identity : null;
-    const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+    if (!identity) return null;
 
     return <div className="silly-mobile-shell">
-        <header>
-            <strong>SillyTavern</strong>
-            {identity && (
-                <div>
-                    <button type="button" onClick={() => setAccountMenuOpen(open => !open)}>
-                        {identity.user?.displayName || 'Nimi'}
-                    </button>
-                    {accountMenuOpen && (
-                        <div className="silly-mobile-notice">
-                            <p>{identity.user?.displayName || identity.user?.handle || 'Signed in'}</p>
-                            {session.account.kind === 'app-session' && (
-                                <button type="button" disabled={snapshot.busy !== 'none'} onClick={() => void session.account.signOut()}>
-                                    Sign out
-                                </button>
-                            )}
-                        </div>
-                    )}
-                </div>
-            )}
-        </header>
         <details className="silly-mobile-about">
             <summary>PC workspace</summary>
             <p>Keep SillyTavern running on your PC. Characters, chats, business accounts and original files stay there. This App uses Nimi's configured resources and saves exports to this device.</p>
         </details>
-        {identity
-            ? <IdentityWorkspace key={identity.viewKey} identity={identity} snapshot={snapshot}/>
-            : <section className="silly-mobile-notice" role="status">
-                <p>{snapshot.issue?.message || (snapshot.identity.status === 'checking' ? 'Checking Nimi account…' : 'Sign in with Nimi to connect to your PC workspace.')}</p>
-                {session.account.kind === 'app-session' && snapshot.identity.status !== 'checking' && (
-                    <button type="button" disabled={snapshot.busy !== 'none'} onClick={() => void session.account.signIn()}>
-                        Sign in with Nimi
-                    </button>
-                )}
-            </section>}
+        <IdentityWorkspace key={identity.viewKey} identity={identity} snapshot={snapshot}/>
     </div>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);
-void session.start();
+shell.attachSession(session, { autoStart: true });
+window.addEventListener('pagehide', () => session.dispose(), { once: true });

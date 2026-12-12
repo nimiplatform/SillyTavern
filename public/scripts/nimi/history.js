@@ -1,12 +1,15 @@
 // Business receipts remain in each ST message/swipe, including original output.
+/** @type {(receiptId: string) => object | null} */
 let receiptResolver = () => null;
 export function configureNimiReceiptResolver(resolver) { receiptResolver = resolver; }
-export function resolveNimiReceipt(message) { return message.nimi || receiptResolver(message.nimiReceiptId); }
+export function resolveNimiReceipt(message) {
+    return message.nimi || (message.nimiReceiptId ? receiptResolver(message.nimiReceiptId) : null);
+}
 export function bindNimiReceipt(message, receipt) {
     if (receipt) Object.defineProperty(message, 'nimi', { value: receipt, writable: true, configurable: true });
 }
 export function serializeNimi(value) {
-    return JSON.parse(JSON.stringify(value, (_key, item) => ArrayBuffer.isView(item) && Object.prototype.toString.call(item) === '[object Uint8Array]' ? Array.from(item) : item));
+    return JSON.parse(JSON.stringify(value, (_key, item) => ArrayBuffer.isView(item) && Object.prototype.toString.call(item) === '[object Uint8Array]' ? Array.from(/** @type {Uint8Array} */ (item)) : item));
 }
 export function nimiFailureDetails(error) {
     return serializeNimi({ message: error.message, reasonCode: error.reasonCode, traceId: error.traceId,
@@ -27,6 +30,11 @@ export function resultReceipt(result, resourceIdentity, scope) {
         turnItems: serializeNimi(outputItems.map(output => ({ type: 'output', output }))),
         createdAt: new Date().toISOString(), replayReset: false };
 }
+/**
+ * @param {object} message
+ * @param {object} receipt
+ * @param {{continuation?: boolean, previousText?: string, previousReceipt?: object}} [options]
+ */
 export function attachReceipt(message, receipt, { continuation = false, previousText, previousReceipt } = {}) {
     if (!receipt) return;
     const previous = previousReceipt || message.extra?.nimiPendingContinuation || message.extra?.nimi;

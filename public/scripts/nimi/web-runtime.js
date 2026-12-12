@@ -244,11 +244,12 @@ function fetchAssetBlobUrl(path) {
 async function refreshHydratedMedia(path) {
     const nodes = document.querySelectorAll?.('[data-nimi-pc-src]') || [];
     for (const node of nodes) {
-        if (node.dataset.nimiPcSrc === path || node.dataset.nimiPcSrc?.startsWith(path + '&')) {
-            const targetPath = node.dataset.nimiPcSrc;
+        const targetPath = node.getAttribute('data-nimi-pc-src');
+        if (targetPath === path || targetPath?.startsWith(path + '&')) {
             assetBlobUrls.delete(targetPath);
             try {
-                node.setAttribute('src', await fetchAssetBlobUrl(targetPath));
+                const url = await fetchAssetBlobUrl(targetPath);
+                if (node.getAttribute('data-nimi-pc-src') === targetPath) node.setAttribute('src', url);
             } catch { /* retain prior display on refresh error */ }
         }
     }
@@ -256,7 +257,7 @@ async function refreshHydratedMedia(path) {
 
 function hydrateElementAssets(node) {
     if (!(node instanceof Element)) return;
-    if (['IMG', 'AUDIO', 'VIDEO', 'SOURCE'].includes(node.tagName)) {
+    if (node instanceof HTMLElement && ['IMG', 'AUDIO', 'VIDEO', 'SOURCE'].includes(node.tagName)) {
         const raw = node.getAttribute('src');
         if (raw && !raw.startsWith('blob:') && !raw.startsWith('data:')) {
             try {
@@ -373,6 +374,6 @@ export async function applySillyWebUserCss() {
         const text = await response.text();
         if (userCssBlobUrl) URL.revokeObjectURL(userCssBlobUrl);
         userCssBlobUrl = URL.createObjectURL(new Blob([text], { type: 'text/css' }));
-        userCss.href = userCssBlobUrl;
+        userCss.setAttribute('href', userCssBlobUrl);
     } catch { /* retain placeholder CSS if unavailable */ }
 }

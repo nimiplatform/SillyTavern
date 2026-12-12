@@ -29,7 +29,11 @@ export function mountNimiIntegrationTools(container) {
                 if (enable.disabled) selected.delete(name);
                 enable.checked = selected.has(name);
                 label.append(enable, `${target.displayName} · ${operation.name} (${operation.effect})`);
+                const issue = document.createElement('span');
+                issue.setAttribute('role', 'alert');
+                label.append(issue);
                 const update = () => {
+                    issue.textContent = '';
                     if (!enable.checked) { selected.delete(name); registered.delete(name); ToolManager.unregisterFunctionTool(name); return; }
                     try {
                         ToolManager.registerFunctionTool({ name, displayName: `${target.displayName}: ${operation.name}`, description: operation.description,
@@ -39,7 +43,7 @@ export function mountNimiIntegrationTools(container) {
                             ),
                             shouldRegister: () => enable.checked && target.available, stealth: false });
                         selected.add(name); registered.add(name);
-                    } catch (error) { enable.checked = false; toastr.error(error.message, 'Tool could not be enabled'); }
+                    } catch (error) { enable.checked = false; issue.textContent = `Tool could not be enabled: ${error.message}`; }
                 };
                 enable.addEventListener('change', () => {
                     update();

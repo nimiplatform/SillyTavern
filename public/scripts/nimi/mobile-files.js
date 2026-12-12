@@ -11,7 +11,8 @@ export function installMobileFiles({ signal, context, draft }) {
         if (!id) { id = `document-input:${++sequence}`; ids.set(input, id); }
         return context() + '\0' + id;
     };
-    const inputs = () => [...document.querySelectorAll('input[type=file]')].filter(input => !input.disabled);
+    const inputs = () => Array.from(document.getElementsByTagName('input'))
+        .filter(input => input.type === 'file' && !input.disabled);
     let restored = false, edited = false;
     const restoreDraft = () => {
         if (restored || edited || draft?.context !== context()) return;

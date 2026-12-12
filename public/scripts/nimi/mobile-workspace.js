@@ -13,7 +13,7 @@ import { installMobileFiles } from './mobile-files.js';
 import { installMobileDownloads } from './mobile-downloads.js';
 
 let attached = false;
-window.acceptSillyMobileScope = (scope, services) => {
+export function acceptSillyMobileScope(scope, services) {
     if (attached) throw new Error('This SillyTavern document already has its scope.');
     attached = true;
     bindSillyWebScope(scope);
@@ -98,5 +98,6 @@ window.acceptSillyMobileScope = (scope, services) => {
             services.failed(String(error.message || error));
         }
     });
-};
+}
+window.acceptSillyMobileScope = acceptSillyMobileScope;
 parent.postMessage('sillytavern-mobile-ready', location.origin);

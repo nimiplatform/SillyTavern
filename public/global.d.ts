@@ -11,6 +11,9 @@ import { ToolInvocation } from './scripts/tool-calling';
 import { getWorldInfoSettings } from './scripts/world-info';
 
 declare global {
+    const __NIMI_APP_MOBILE_CONFIG__: Parameters<typeof import('@nimiplatform/app-shell/mobile').createMobileNimiAppSession>[0];
+    const __NIMI_APP_SHELL_BOOTSTRAP__: import('@nimiplatform/app-shell').NimiShellBootstrap;
+
     // Custom types
     type InstructSettings = typeof power_user.instruct;
     type ContextSettings = typeof power_user.context;
@@ -166,6 +169,8 @@ declare global {
 
     // Global namespace modules
     interface Window {
+        acceptSillyMobileScope: typeof import('./scripts/nimi/mobile-workspace').acceptSillyMobileScope;
+        toastr: Toastr;
         ai: any;
     }
 
