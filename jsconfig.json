@@ -1,8 +1,10 @@
 {
     "compilerOptions": {
         "module": "ESNext",
+        "jsx": "react-jsx",
         "target": "ES2024",
         "moduleResolution": "Bundler",
+        "paths": { "/*": ["./public/*"] },
         "strictNullChecks": true,
         "strictFunctionTypes": true,
         "checkJs": true,
@@ -14,6 +16,8 @@
         "resolveJsonModule": true,
         "strictBindCallApply": true
     },
+    "files": ["public/global.d.ts"],
+    "include": ["**/*"],
     "exclude": [
         "**/node_modules/**",
         "**/dist/**",

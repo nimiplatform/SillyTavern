@@ -454,7 +454,7 @@ let dialogueResolve = null;
 let dialogueCloseStop = false;
 /** @type {ChatMetadata} */
 export let chat_metadata = {};
-/** @type {StreamingProcessor} */
+/** @type {StreamingProcessor | null} */
 export let streamingProcessor = null;
 let crop_data = undefined;
 let is_delete_mode = false;
@@ -868,16 +868,20 @@ export function resultCheckStatus() {
 }
 
 /**
+ * @typedef {object} CharacterChatOptions
+ * @property {boolean} [switchMenu=true] Whether to switch the right menu to the character editor.
+ * @property {boolean} [existingOnly=false] Read a saved chat without creating greeting messages during view restoration.
+ * @property {string} [chatFileName] Exact existing chat to read instead of the character's last-chat preference.
+ * @property {AbortSignal} [signal] Lifetime of the restoring document.
+ */
+
+/**
  * Switches the currently selected character to the one with the given ID. (character index, not the character key!)
  *
  * If the character ID doesn't exist, if the chat is being saved, or if a group is being generated, this function does nothing.
  * If the character is different from the currently selected one, it will clear the chat and reset any selected character or group.
  * @param {number} id The ID of the character to switch to.
- * @param {object} [options] Options for the switch.
- * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the character edit menu if the character is already selected.
- * @param {boolean} [options.existingOnly=false] Read a saved chat without creating greeting messages during view restoration.
- * @param {string} [options.chatFileName] Exact existing chat to read instead of the character's last-chat preference.
- * @param {AbortSignal} [options.signal] Lifetime of the restoring document.
+ * @param {CharacterChatOptions} [options] Options for the switch.
  * @returns {Promise<void>} A promise that resolves when the character is switched.
  */
 export async function selectCharacterById(id, { switchMenu = true, existingOnly = false, chatFileName, signal } = {}) {
@@ -1799,7 +1803,7 @@ export async function sendTextareaMessage() {
  * @param {boolean} isUser - Whether the message was sent by the user.
  * @param {number} messageId - Index of the message in the chat array, or -1
  *   for transient messages (e.g. streaming previews).
- * @param {Partial<DOMPurify.Config>} [sanitizerOverrides] - DOMPurify option
+ * @param {Partial<import('dompurify').Config>} [sanitizerOverrides] - DOMPurify option
  *   overrides. Merged on top of the default config.
  * @param {boolean} [isReasoning=false] - Whether the message is reasoning/thinking
  *   output (affects regex placement and some display rules).
@@ -1962,7 +1966,7 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         mes = mes.replace(new RegExp(`(^|\n)${escapeRegex(ch_name)}:`, 'g'), '$1');
     }
 
-    /** @type {DOMPurify.Config} */
+    /** @type {import('dompurify').Config} */
     const config = {
         RETURN_DOM: false,
         RETURN_DOM_FRAGMENT: false,
@@ -2530,7 +2534,7 @@ function updateMessageItemizedPromptButton(message, { messageId = chat.indexOf(m
  */
 function getMessageTextHTML(message, { messageId = chat.indexOf(message) }) {
     // if mes.extra.uses_system_ui is true, set an override on the sanitizer options
-    /** @type {Partial<DOMPurify.Config>} */
+    /** @type {Partial<import('dompurify').Config>} */
     const sanitizerOverrides = message.extra?.uses_system_ui ? { MESSAGE_ALLOW_SYSTEM_UI: true } : {};
 
     return messageFormatting(
@@ -3554,7 +3558,7 @@ class StreamingProcessor {
     /**
      * Creates a new streaming processor.
      * @param {string} type Generation type
-     * @param {boolean} forceName2 If true, force the use of name2
+     * @param {boolean | undefined} forceName2 If true, force the use of name2
      * @param {Date} timeStarted Date when generation was started
      * @param {string} continueMessage Previous message if the type is 'continue'
      * @param {PromptReasoning} promptReasoning Prompt reasoning instance
@@ -3944,14 +3948,34 @@ class StreamingProcessor {
 }
 
 /**
+ * @overload
+ * @param {string | ChatCompletionMessage[]} prompt
+ * @param {'openai'} api
+ * @param {boolean} instructOverride
+ * @param {boolean} quietToLoud
+ * @param {string} [systemPrompt]
+ * @param {string} [prefill]
+ * @returns {ChatCompletionMessage[]}
+ */
+/**
+ * @overload
+ * @param {string | ChatCompletionMessage[]} prompt
+ * @param {string} api
+ * @param {boolean} instructOverride
+ * @param {boolean} quietToLoud
+ * @param {string} [systemPrompt]
+ * @param {string} [prefill]
+ * @returns {string | ChatCompletionMessage[]}
+ */
+/**
  * Constructs a prompt to be used for either Text Completion or Chat Completion. Input is format-agnostic.
- * @param {string | object[]} prompt Input prompt. Can be a string or an array of chat-style messages, i.e. [{role: '', content: ''}, ...]
+ * @param {string | ChatCompletionMessage[]} prompt Input prompt. Can be a string or an array of chat-style messages, i.e. [{role: '', content: ''}, ...]
  * @param {string} api API to use.
  * @param {boolean} instructOverride true to override instruct mode, false to use the default value
  * @param {boolean} quietToLoud true to generate a message in system mode, false to generate a message in character mode
  * @param {string} [systemPrompt] System prompt to use.
  * @param {string} [prefill] Prefill for the prompt.
- * @returns {string | object[]} Prompt ready for use in generation. If using TC, this will be a string. If using CC, this will be an array of chat-style messages.
+ * @returns {string | ChatCompletionMessage[]} Prompt ready for use in generation. If using TC, this will be a string. If using CC, this will be an array of chat-style messages.
  */
 export function createRawPrompt(prompt, api, instructOverride, quietToLoud, systemPrompt, prefill) {
     const isInstruct = power_user.instruct.enabled && api !== 'openai' && api !== 'novel' && !instructOverride;
@@ -4012,7 +4036,7 @@ export function createRawPrompt(prompt, api, instructOverride, quietToLoud, syst
 
 /**
  * @typedef {object} GenerateRawParams
- * @prop {string | object[]} [prompt] Prompt to generate a message from. Can be a string or an array of chat-style messages, i.e. [{role: '', content: ''}, ...]
+ * @prop {string | ChatCompletionMessage[]} [prompt] Prompt to generate a message from. Can be a string or an array of chat-style messages, i.e. [{role: '', content: ''}, ...]
  * @prop {string | null} [api] API to use. Main API is used if not specified.
  * @prop {boolean} [instructOverride] true to override instruct mode, false to use the default value
  * @prop {boolean} [quietToLoud] true to generate a message in system mode, false to generate a message in character mode
@@ -4041,8 +4065,7 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
     const responseLengthCustomized = typeof responseLength === 'number' && responseLength > 0;
     let eventHook = () => { };
 
-    // construct final prompt from the input. Can either be a string or an array of chat-style messages.
-    prompt = createRawPrompt(prompt, api, instructOverride, quietToLoud, systemPrompt, prefill);
+    const messages = createRawPrompt(prompt, api, instructOverride, quietToLoud, systemPrompt, prefill);
 
     // Allow extensions to stop generation before it happens
     const eventAbortController = new AbortController();
@@ -4056,85 +4079,13 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
         if (responseLengthCustomized) {
             TempResponseLength.save(api, responseLength);
         }
-        /** @type {object|any[]} */
-        let generateData = {};
-
-        // Allow extensions to modify the prompt before generation
-        // 1. for text completion
-        if (typeof prompt === 'string') {
-            const eventData = { prompt: prompt, dryRun: false };
-            await eventSource.emit(event_types.GENERATE_AFTER_COMBINE_PROMPTS, eventData);
-            prompt = eventData.prompt;
-        }
-        // 2. for chat completion
-        if (Array.isArray(prompt)) {
-            const eventData = { chat: prompt, dryRun: false };
-            await eventSource.emit(event_types.CHAT_COMPLETION_PROMPT_READY, eventData);
-            prompt = eventData.chat;
-        }
-
-        // Check if the generation was aborted during the event
+        const eventData = { chat: messages, dryRun: false };
+        await eventSource.emit(event_types.CHAT_COMPLETION_PROMPT_READY, eventData);
         eventAbortController.signal.throwIfAborted();
 
-        switch (api) {
-            case 'kobold':
-            case 'koboldhorde':
-                if (kai_settings.preset_settings === 'gui') {
-                    generateData = { prompt: prompt, gui_settings: true, max_length: amount_gen, max_context_length: max_context, api_server: kai_settings.api_server };
-                } else {
-                    const isHorde = api === 'koboldhorde';
-                    const koboldSettings = koboldai_settings[koboldai_setting_names[kai_settings.preset_settings]];
-                    generateData = getKoboldGenerationData(prompt.toString(), koboldSettings, amount_gen, max_context, isHorde, 'quiet');
-                }
-                TempResponseLength.restore(api);
-                break;
-            case 'novel': {
-                const novelSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
-                generateData = getNovelGenerationData(prompt, novelSettings, amount_gen, false, false, null, 'quiet');
-                TempResponseLength.restore(api);
-                break;
-            }
-            case 'textgenerationwebui':
-                generateData = await getTextGenGenerationData(prompt, amount_gen, false, false, null, 'quiet');
-                TempResponseLength.restore(api);
-                break;
-            case 'openai': {
-                generateData = prompt;  // generateData is just the chat message object
-                eventHook = TempResponseLength.setupEventHook(api);
-            } break;
-        }
-
-        let data = {};
-
-        if (api === 'koboldhorde') {
-            data = await generateHorde(prompt.toString(), generateData, abortController.signal, false);
-        } else if (api === 'openai') {
-            data = await sendOpenAIRequest('quiet', generateData, abortController.signal, { jsonSchema });
-        } else {
-            const generateUrl = getGenerateUrl(api);
-            const response = await fetch(generateUrl, {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                cache: 'no-cache',
-                body: JSON.stringify(generateData),
-                signal: abortController.signal,
-            });
-
-            if (!response.ok) {
-                throw await response.json();
-            }
-
-            data = await response.json();
-        }
-
-        // should only happen for text completions
-        // other frontend paths do not return data if calling the backend fails,
-        // they throw things instead
-        if (data.error) {
-            throw new Error(data.response);
-        }
-
-        if (data.nimi) onNimiResult?.(data.nimi);
+        eventHook = TempResponseLength.setupEventHook(api);
+        const data = await sendOpenAIRequest('quiet', eventData.chat, abortController.signal, { jsonSchema });
+        if ('nimi' in data) onNimiResult?.(data.nimi);
         if (jsonSchema) {
             return extractJsonFromData(data, { mainApi: api, returnInvalidJson: jsonSchema.returnInvalid });
         }
@@ -5457,7 +5408,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             if (canPerformToolCalls && isStreamFinished && isStreamWithToolCalls) {
                 const lastMessage = chat[chat.length - 1];
                 const hasToolCalls = ToolManager.hasToolCalls(processor.toolCalls);
-                const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(lastMessage?.mes) && !lastMessage?.extra?.reasoning && ['', '...'].includes(processor?.result);
+                const shouldDeleteMessage = type !== 'swipe' && (lastMessage?.mes === '' || lastMessage?.mes === '...') && !lastMessage.extra?.reasoning && ['', '...'].includes(processor.result);
                 hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
                 if (hasToolCalls && !shouldDeleteMessage) {
                     await processor.finalizeIntermediaryMessage(processor.messageId, getMessage, { unlockUI: false });
@@ -6158,7 +6109,7 @@ function setInContextMessages(msgInContextCount, type) {
 
 /**
  * @typedef {object} AdditionalRequestOptions
- * @property {JsonSchema} [jsonSchema]
+ * @property {JsonSchema | null} [jsonSchema]
  */
 
 /**
@@ -7692,7 +7643,12 @@ export async function unshallowCharacter(characterId) {
     await getOneCharacter(avatar);
 }
 
+/**
+ * Loads the selected character's chat.
+ * @param {CharacterChatOptions} [options] Chat loading options.
+ */
 export async function getChat({ existingOnly = false, chatFileName, signal, switchMenu = true } = {}) {
+    if (this_chid === undefined) throw new Error('Select a character before opening a chat.');
     try {
         await unshallowCharacter(this_chid);
         signal?.throwIfAborted();
@@ -7748,6 +7704,7 @@ export async function getChat({ existingOnly = false, chatFileName, signal, swit
 }
 
 async function getChatResult({ existingOnly = false, switchMenu = true } = {}) {
+    if (this_chid === undefined) throw new Error('The selected character is no longer available.');
     name2 = characters[this_chid].name;
     let freshChat = false;
     if (chat.length === 0 && !existingOnly) {

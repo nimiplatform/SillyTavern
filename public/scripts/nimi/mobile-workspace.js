@@ -15,10 +15,11 @@ import { installMobileDownloads } from './mobile-downloads.js';
 let attached = false;
 export function acceptSillyMobileScope(scope, services) {
     if (attached) throw new Error('This SillyTavern document already has its scope.');
+    const statusNode = document.getElementById('nimi-web-access');
+    if (!statusNode) throw new Error('The mobile workspace is missing its status panel.');
     attached = true;
     bindSillyWebScope(scope);
     bindMobileWorkspace(services, scope.signal);
-    const statusNode = document.getElementById('nimi-web-access');
     const ended = event => { if (!scope.signal.aborted) services.failed(event.detail || 'The original PC connection ended.'); };
     window.addEventListener('nimi-web-ended', ended);
     window.addEventListener('pagehide', () => services.documentEnded(), { once: true });
@@ -76,7 +77,10 @@ export function acceptSillyMobileScope(scope, services) {
         const app = await import('/script.js');
         await appReady;
         const groups = await import('/scripts/group-chats.js');
-        const context = () => JSON.stringify([groups.selected_group, app.characters[app.this_chid]?.avatar || null, app.getCurrentChatId()]);
+        const context = () => {
+            const avatar = app.this_chid === undefined ? null : app.characters[app.this_chid]?.avatar;
+            return JSON.stringify([groups.selected_group, avatar || null, app.getCurrentChatId()]);
+        };
         try {
             await restoreMobileChat(snapshot.chat, app, groups, scope.signal);
         } catch (error) {

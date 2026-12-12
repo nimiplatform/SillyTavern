@@ -13,7 +13,7 @@ async function declarations(path, names) {
     return source.statements.filter(node => (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && names.includes(node.name?.text)).map(node => node.getText(source).replace(/^export\s+/, '')).join('\n');
 }
 const characterCode = await declarations('public/script.js', ['selectCharacterById', 'getChat', 'getChatResult']);
-const groupCode = await declarations('public/scripts/group-chats.js', ['openGroupById', 'getGroupChat', 'loadGroupChat']);
+const groupCode = await declarations('public/scripts/group-chats.js', ['openGroupById', 'getGroupChat', 'loadGroupChat', 'renameGroupMember']);
 const autoCode = await declarations('public/scripts/extensions/quick-reply/src/AutoExecuteHandler.js', ['AutoExecuteHandler']);
 
 function owner(data, { ok = true } = {}) {
@@ -80,6 +80,74 @@ test('saved group selection uses the original read route without validation writ
     assert.equal(ctx.chat[0].mes, 'stored group response');
     await assert.rejects(restoreMobileChat({ kind: 'group', id: 'group-a', file: 'deleted' }, ctx, ctx, new AbortController().signal), /no longer available/);
     assert.equal(requests.length, 1);
+});
+
+test('a group header never becomes a message, and a headerless chat keeps its first message', async () => {
+    const group = { kind: 'group', id: 'group-a', file: 'saved-group' };
+    for (const rows of [[header], [{ mes: 'first' }]]) {
+        const { ctx, writes } = owner(rows);
+        await restoreMobileChat(group, ctx, ctx, new AbortController().signal);
+        assert.deepEqual(Array.from(ctx.chat, row => row.mes), rows[0] === header ? [] : ['first']);
+        assert.deepEqual(writes, []);
+    }
+    const missing = owner([]);
+    await assert.rejects(restoreMobileChat(group, missing.ctx, missing.ctx, new AbortController().signal), /no longer available/);
+    assert.deepEqual(missing.writes, []);
+});
+
+test('renaming a member keeps the group header, other messages and extension edits in the saved file', async () => {
+    const user = { mes: 'hello', is_user: true, force_avatar: 'old.png' };
+    const { ctx, requests } = owner([header, user, { name: 'Old', force_avatar: 'old.png', mes: 'reply' }]);
+    ctx.groups[0].members = ['old.png'];
+    ctx.editGroup = async () => {};
+    ctx.compressRequest = async input => input;
+    ctx.event_types.CHARACTER_RENAMED_IN_PAST_CHAT = 'renamed';
+    ctx.eventSource.emit = async (event, rows) => {
+        if (event === 'renamed') rows[2].extra = { edited: true };
+    };
+    await ctx.renameGroupMember('old.png', 'new.png', 'New');
+    assert.deepEqual(requests.at(-1), {
+        url: '/api/chats/group/save',
+        input: {
+            id: 'saved-group',
+            chat: [header, user, { name: 'New', force_avatar: 'new.png', original_avatar: 'new.png', mes: 'reply', extra: { edited: true } }],
+        },
+    });
+});
+
+test('raw generation keeps prompt edits and the Nimi receipt, and refuses retired providers before dispatch', async () => {
+    const calls = [], receipt = { id: 'test-receipt' };
+    const ctx = createContext({
+        AbortController, main_api: 'openai', name1: 'User', name2: 'Character',
+        power_user: { instruct: { enabled: false } }, substituteParams: text => text,
+        event_types: { GENERATION_STOPPED: 'stop', CHAT_COMPLETION_PROMPT_READY: 'ready', CHAT_COMPLETION_SETTINGS_READY: 'settings' },
+        eventSource: {
+            on() {}, removeListener() {},
+            async emit(event, data) {
+                if (event === 'ready') data.chat = [...data.chat, { role: 'user', content: 'edited' }];
+            },
+        },
+        TempResponseLength: { setupEventHook() {} },
+        getNimiModelLabel: () => 'Configured', oai_settings: { stream_openai: true },
+        nimiRequestParameters: () => ({}), getCustomStoppingStrings: () => [],
+        ToolManager: { canPerformToolCalls: () => false },
+        async sendNimiText(type, data) {
+            calls.push({ type, stream: data.stream, messages: data.messages });
+            return { nimi: receipt };
+        },
+    });
+    const generation = await declarations('public/script.js', ['generateRawData', 'createRawPrompt']);
+    const completion = await declarations('public/scripts/openai.js', ['sendOpenAIRequest', 'createGenerationParameters']);
+    runInContext(generation + '\n' + completion, ctx);
+    let observed;
+    await ctx.generateRawData({ prompt: 'draft', onNimiResult: value => { observed = value; } });
+    assert.equal(observed, receipt);
+    await assert.rejects(ctx.generateRawData({ prompt: 'draft', api: 'novel' }), /retired/);
+    await assert.rejects(ctx.generateRawData({ prompt: 'draft', prefill: 'unsupported' }), /prefill/);
+    assert.deepEqual(structuredClone(calls), [{
+        type: 'quiet', stream: false,
+        messages: [{ role: 'user', content: 'draft' }, { role: 'user', content: 'edited' }],
+    }]);
 });
 
 test('scope ending during the read cannot apply its late result or report restoration', async () => {

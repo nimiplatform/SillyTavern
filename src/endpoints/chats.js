@@ -431,7 +431,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
 
         // The file can still disappear between the stat above and the stream opening
         fileStream.on('error', (error) => {
-            if (error.code === 'ENOENT') {
+            if ('code' in error && error.code === 'ENOENT') {
                 res(chatVanished());
                 return;
             }
@@ -445,7 +445,7 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
 
         // readline re-emits input stream errors; without a listener the emit throws
         rl.on('error', (error) => {
-            if (error.code === 'ENOENT') {
+            if ('code' in error && error.code === 'ENOENT') {
                 res(chatVanished());
                 return;
             }

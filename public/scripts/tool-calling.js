@@ -24,16 +24,27 @@ import { requireNimiToolTerminal } from './nimi/text.js';
  * @property {string} name - The name of the tool.
  * @property {string} parameters - The parameters for the tool invocation.
  * @property {string} result - The result of the tool invocation.
- * @property {string?} signature - The thought signature associated with the tool invocation.
- * @property {string?} reasoning - The plaintext reasoning associated with this tool call turn.
+ * @property {string?} [signature] - The thought signature associated with the tool invocation.
+ * @property {string?} [reasoning] - The plaintext reasoning associated with this tool call turn.
  * @property {boolean} [error] - Whether the tool invocation failed.
+ */
+
+/**
+ * @typedef {import('@nimiplatform/sdk').NimiIntegrationCall} IntegrationCall
+ * @typedef {{onIssued: (call: IntegrationCall) => Promise<void>}} ToolInvocationContext
+ * @typedef {Error & {
+ *     call?: IntegrationCall,
+ *     integrationResult?: Awaited<ReturnType<typeof import('./nimi/integration-call.js').invokeIntegrationCall>>,
+ *     confirmedFailure?: boolean,
+ *     unconfirmed?: boolean
+ * }} ToolInvocationError
  */
 
 /**
  * @typedef {object} ToolInvocationResult
  * @property {import('./nimi/history.js').NimiReceipt | null} nimiEnvelope
  * @property {ToolInvocation[]} invocations Tool invocations (both successful and failed)
- * @property {Error[]} errors Errors that occurred during tool invocation
+ * @property {ToolInvocationError[]} errors Errors that occurred during tool invocation
  * @property {string[]} stealthCalls Names of stealth tools that were invoked
  */
 
@@ -57,6 +68,8 @@ import { requireNimiToolTerminal } from './nimi/text.js';
  * @property {string} function.description - The description of the function.
  * @property {object} function.parameters - The parameters of the function.
  * @property {function} toString - A function to convert the tool to a string.
+ *
+ * @typedef {{tools?: ToolDefinitionOpenAI[], tool_choice?: 'auto' | 'none'}} ToolRequestOptions
  */
 
 /**
@@ -201,6 +214,7 @@ class ToolDefinition {
     /**
      * Invokes the tool with the given parameters.
      * @param {object} parameters The parameters to pass to the tool.
+     * @param {ToolInvocationContext} [context] Tracks the issued integration call.
      * @returns {Promise<any>} The result of the tool's action function.
      */
     async invoke(parameters, context) {
@@ -317,16 +331,17 @@ export class ToolManager {
      * Invokes a tool by name. Returns the result of the tool's action function.
      * @param {string} name The name of the tool to invoke.
      * @param {object} parameters Function parameters. For example, if the tool requires a "name" parameter, you would pass {name: "value"}.
-     * @returns {Promise<string|Error>} The result of the tool's action function. If an error occurs, null is returned. Non-string results are JSON-stringified.
+     * @param {ToolInvocationContext} [context] Tracks the issued integration call.
+     * @returns {Promise<string|ToolInvocationError>} The serialized result or the error returned by the tool.
      */
     static async invokeFunctionTool(name, parameters, context) {
         try {
-            if (!this.#tools.has(name)) {
+            const tool = this.#tools.get(name);
+            if (!tool) {
                 throw new Error(`No tool with the name "${name}" has been registered.`);
             }
 
             const invokeParameters = this.#parseParameters(parameters);
-            const tool = this.#tools.get(name);
             const result = await tool.invoke(invokeParameters, context);
             return typeof result === 'string' ? result : JSON.stringify(result);
         } catch (error) {
@@ -392,7 +407,7 @@ export class ToolManager {
 
     /**
      * Register function tools for the next chat completion request.
-     * @param {object} data Generation data
+     * @param {ToolRequestOptions} data Generation data
      */
     static async registerFunctionToolsOpenAI(data) {
         const tools = [];
@@ -786,21 +801,25 @@ export class ToolManager {
      * @returns {Promise<ToolInvocationResult>} Successful tool invocations
      */
     static async invokeFunctionTools(data, { reasoningText = null, nimiEnvelope = null } = {}) {
+        /** @type {ToolInvocationResult} */
         const result = { invocations: [], errors: [], stealthCalls: [], nimiEnvelope };
         const calls = ToolManager.#getToolCallsFromData(data);
         if (!Array.isArray(calls) || !calls.length) return result;
         const { scope, ...receipt } = requireNimiToolTerminal(nimiEnvelope);
         assertNimiScope(scope);
         const plan = createToolEffects(receipt, calls);
-        const target = { chatId: getCurrentChatId(), group: Boolean(selected_group), avatar: characters[this_chid]?.avatar };
-        let message = chat.at(-1);
-        if (!message?.extra || message.extra.nimi?.id !== receipt.id) {
-            message = { name: systemUserName, force_avatar: system_avatar, is_system: true, is_user: false,
-                mes: 'Tool actions', extra: { isSmallSys: true, nimi: receipt, api: getGeneratingApi(), model: getGeneratingModel() } };
+        const target = { chatId: getCurrentChatId(), group: Boolean(selected_group), avatar: this_chid === undefined ? undefined : characters[this_chid]?.avatar };
+        const previous = chat.at(-1)?.extra;
+        /** @type {ChatMessageExtra} */
+        const extra = previous && previous.nimi?.id === receipt.id
+            ? previous
+            : { isSmallSys: true, nimi: receipt, api: getGeneratingApi(), model: getGeneratingModel() };
+        if (extra !== previous) {
+            const message = { name: systemUserName, force_avatar: system_avatar, is_system: true, is_user: false,
+                mes: 'Tool actions', extra };
             chat.push(message); addOneMessage(message);
         }
         const histories = chat.flatMap(row => row.extra?.nimiEffects ? [row.extra.nimiEffects] : []);
-        const extra = message.extra;
         extra.nimiEffects = plan;
         async function save(initial = false) {
             extra.tool_invocations = plan.effects.map(effect => effectInvocation(effect, ToolManager.getDisplayName(effect.name)));

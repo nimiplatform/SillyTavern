@@ -190,7 +190,7 @@ async function regenerateGroup() {
 /**
  * Loads group chat messages from the server.
  * @param {string} chatId Chat ID
- * @returns {Promise<ChatFile>} Array of chat messages
+ * @returns {Promise<{header?: ChatHeader, messages: ChatMessage[]}>} The optional file header and the message rows.
  */
 async function loadGroupChat(chatId) {
     const response = await fetch('/api/chats/group/get', {
@@ -199,15 +199,10 @@ async function loadGroupChat(chatId) {
         body: JSON.stringify({ id: chatId }),
     });
 
-    if (response.ok) {
-        const data = await response.json();
-        if (!Array.isArray(data)) {
-            return [];
-        }
-        return data;
-    }
-
-    return [];
+    const rows = response.ok ? await response.json() : [];
+    if (!Array.isArray(rows)) return { messages: [] };
+    const header = rows.length && Object.hasOwn(rows[0], 'chat_metadata') ? rows.shift() : undefined;
+    return { header, messages: rows };
 }
 
 /**
@@ -247,9 +242,17 @@ async function validateGroup(group) {
 }
 
 /**
+ * @typedef {object} GroupChatOptions
+ * @property {boolean} [existingOnly=false] Read a saved chat without creating greeting messages during view restoration.
+ * @property {string} [chatId] Exact chat to read instead of the group's current chat.
+ * @property {AbortSignal} [signal] Lifetime of the restoring document.
+ */
+
+/**
  * Loads the chat messages for a specific group.
  * @param {string} groupId - The ID of the group to load chat messages for.
- * @param {boolean} reload - Whether to reload the group chat after loading.
+ * @param {boolean} [reload=false] - Whether to reload the group chat after loading.
+ * @param {GroupChatOptions} [options] - Chat loading options.
  * @returns {Promise<void>} A promise that resolves when the chat messages have been loaded.
  */
 export async function getGroupChat(groupId, reload = false, { existingOnly = false, chatId, signal } = {}) {
@@ -265,17 +268,13 @@ export async function getGroupChat(groupId, reload = false, { existingOnly = fal
     signal?.throwIfAborted();
     const chat_id = chatId ?? group.chat_id;
     if (existingOnly && !group.chats?.includes(chat_id)) throw new Error('The previously selected group chat is no longer available.');
-    const data = await loadGroupChat(chat_id);
+    const { header, messages } = await loadGroupChat(chat_id);
     signal?.throwIfAborted();
-    if (existingOnly && (!Array.isArray(data) || data.length === 0)) throw new Error('The previously selected group chat is no longer available.');
+    const emptyFile = !header && !messages.length;
+    if (existingOnly && emptyFile) throw new Error('The previously selected group chat is no longer available.');
     if (chatId !== undefined) group.chat_id = chatId;
-    const metadata = data?.[0]?.chat_metadata ?? {};
-    const freshChat = !existingOnly && !metadata.tainted && (!Array.isArray(data) || !data.length);
-
-    // Remove chat file header if present
-    if (Array.isArray(data) && data.length && Object.hasOwn(data[0], 'chat_metadata')) {
-        data.shift();
-    }
+    const metadata = header?.chat_metadata ?? {};
+    const freshChat = !existingOnly && emptyFile;
 
     // Add integrity slug if missing
     if (!metadata.integrity) {
@@ -306,8 +305,8 @@ export async function getGroupChat(groupId, reload = false, { existingOnly = fal
             await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, (chat.length - 1), 'first_message');
         }
         await saveGroupChat(groupId, false);
-    } else if (Array.isArray(data) && data.length) {
-        chat.splice(0, chat.length, ...data);
+    } else if (messages.length) {
+        chat.splice(0, chat.length, ...messages);
         chat.forEach(ensureMessageMediaIsArray);
         chatElement.find('.mes').remove();
         await printMessages();
@@ -703,19 +702,13 @@ export async function renameGroupMember(oldAvatar, newAvatar, newName) {
 
             // Load all chats from this group
             for (const chatId of group.chats) {
-                const messages = await loadGroupChat(chatId);
+                const { header, messages } = await loadGroupChat(chatId);
 
                 // Only save the chat if there were any changes to the chat content
                 let hadChanges = false;
                 // Chat shouldn't be empty
-                if (Array.isArray(messages) && messages.length) {
-                    // Iterate over every chat message
+                if (messages.length) {
                     for (const message of messages) {
-                        // Skip the chat header
-                        if (Object.hasOwn(message, 'chat_metadata')) {
-                            continue;
-                        }
-
                         // Only look at character messages
                         if (message.is_user || message.is_system) {
                             continue;
@@ -732,12 +725,14 @@ export async function renameGroupMember(oldAvatar, newAvatar, newName) {
                     }
 
                     if (hadChanges) {
-                        await eventSource.emit(event_types.CHARACTER_RENAMED_IN_PAST_CHAT, messages, oldAvatar, newAvatar);
+                        /** @type {ChatFile} */
+                        const rows = header ? [header, ...messages] : messages;
+                        await eventSource.emit(event_types.CHARACTER_RENAMED_IN_PAST_CHAT, rows, oldAvatar, newAvatar);
 
                         const saveChatRequest = await compressRequest({
                             method: 'POST',
                             headers: getRequestHeaders(),
-                            body: JSON.stringify({ id: chatId, chat: [...messages] }),
+                            body: JSON.stringify({ id: chatId, chat: rows }),
                         });
                         const saveChatResponse = await fetch('/api/chats/group/save', saveChatRequest);
 
@@ -2017,6 +2012,7 @@ function updateFavButtonState(state) {
 /**
  * Opens a group chat by its ID and updates the UI accordingly.
  * @param {string} groupId ID of the group to open
+ * @param {GroupChatOptions} [options] Chat loading options
  * @returns {Promise<boolean>} Whether the group was opened
  */
 export async function openGroupById(groupId, { existingOnly = false, chatId, signal } = {}) {

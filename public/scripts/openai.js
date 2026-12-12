@@ -1637,19 +1637,30 @@ function checkModerationError(data, { quiet = false } = {}) {
 export function getChatCompletionModel(settings = null) { return getNimiModelLabel(); }
 
 /**
+ * @typedef {Pick<Message, 'role' | 'content'> & Partial<Pick<Message, 'name' | 'tool_calls' | 'signature' | 'reasoning' | 'nimiToolResult'>> & {
+ *     tool_call_id?: string, nimiReceiptId?: string
+ * }} RequestMessage
+ * @typedef {ReturnType<typeof nimiRequestParameters> & import('./tool-calling.js').ToolRequestOptions & {
+ *     type: string, messages: RequestMessage[], stream: boolean, n: number,
+ *     stop: string[], json_schema?: import('../script.js').JsonSchema
+ * }} ChatCompletionRequest
+ */
+
+/**
  * Build the generation parameter object for an OAI request.
  * @param {ChatCompletionSettings} settings Initial chat completion settings
  * @param {string} model Model name
  * @param {string} type Request type (impersonate, quiet, continue, etc)
- * @param {ChatCompletionMessage[]} messages Array of chat completion messages
- * @param {import('../script.js').AdditionalRequestOptions} options Additional request options
- * @returns {Promise<object>} Final generation parameters object appropriate for the chat completion source
+ * @param {RequestMessage[]} messages Array of chat completion messages
+ * @param {import('../script.js').AdditionalRequestOptions} [options] Additional request options
+ * @returns {Promise<{generate_data: ChatCompletionRequest, stream: boolean, canMultiSwipe: boolean}>}
  */
 export async function createGenerationParameters(settings, model, type, messages, { jsonSchema = null } = {}) {
     if (!Array.isArray(messages)) throw new Error('messages must be an array');
     if (type === 'continue' && settings.continue_prefill) throw new Error('Exact assistant prefill is not admitted by this Nimi workflow. Continue remains available with the original continuation instruction setting.');
     const stream = Boolean(settings.stream_openai && type !== 'quiet');
     const n = ['quiet', 'impersonate', 'continue'].includes(type) ? 1 : Number(settings.n || 1);
+    /** @type {ChatCompletionRequest} */
     const generate_data = { type, messages, stream, n,
         ...nimiRequestParameters(settings),
         stop: getCustomStoppingStrings(), ...(jsonSchema ? { json_schema: jsonSchema } : {}) };
@@ -1664,10 +1675,10 @@ export async function createGenerationParameters(settings, model, type, messages
 /**
  * Send a chat completion request to backend
  * @param {string} type Request type (impersonate, quiet, continue, etc)
- * @param {ChatCompletionMessage[]} messages Array of chat completion messages
+ * @param {RequestMessage[]} messages Array of chat completion messages
  * @param {AbortSignal?} signal Abort signal for request cancellation
- * @param {import('../script.js').AdditionalRequestOptions} options Additional request options
- * @returns {Promise<unknown>}
+ * @param {import('../script.js').AdditionalRequestOptions} [options] Additional request options
+ * @returns {ReturnType<typeof sendNimiText>}
  * @throws {Error}
  */
 async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null } = {}) {
@@ -2187,7 +2198,7 @@ class MessageCollection {
 
     /**
      * Get chat in the format of {role, name, content, tool_calls}.
-     * @returns {Array} Array of objects with role, name, and content properties.
+     * @returns {RequestMessage[]} The messages and their tool and Nimi references.
      */
     getChat() {
         return this.collection.reduce((acc, message) => {
@@ -2477,9 +2488,10 @@ export class ChatCompletion {
     /**
      * Retrieves the chat as a flattened array of messages.
      *
-     * @returns {Array} The chat messages.
+     * @returns {RequestMessage[]} The chat messages.
      */
     getChat() {
+        /** @type {RequestMessage[]} */
         const chat = [];
         for (let item of this.messages.collection) {
             if (item instanceof MessageCollection) {

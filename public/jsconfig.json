@@ -15,11 +15,15 @@
             ]
         }
     },
+    "files": ["../index.d.ts"],
+    "include": ["**/*"],
     "exclude": [
         "**/node_modules/**",
         "**/dist/**",
         "**/.git/**",
         "lib/**",
+        "lib.bundle.js",
+        "scripts/nimi/*.bundle.js",
         "**/*.min.js",
         "scripts/extensions/quick-reply/lib/**",
         "scripts/extensions/tts/lib/**"

@@ -39,7 +39,7 @@ export const formatting_stage = {
  * Does not include `stage` — that is injected by `runStage` itself.
  *
  * @typedef {Object} MessageFormattingBase
- * @property {string} characterName - Character name associated with the message.
+ * @property {string} ch_name - Character name associated with the message.
  * @property {boolean} isSystem - Whether the message is a system message.
  * @property {boolean} isUser - Whether the message was sent by the user.
  * @property {number} messageId - Index of the message in the chat array, or -1 for transient messages (e.g. streaming previews).

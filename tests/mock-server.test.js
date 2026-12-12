@@ -21,7 +21,9 @@ describe('MockServer tests', () => {
                 { role: 'user', content: 'Hello, world!' },
             ],
         };
-        const response = await fetch(`http://127.0.0.1:${mockServer.server.address().port}/v1/chat/completions`, {
+        const address = mockServer.server.address();
+        if (!address || typeof address === 'string') throw new Error('The mock server did not bind a TCP port.');
+        const response = await fetch(`http://127.0.0.1:${address.port}/v1/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(requestBody),

@@ -47,6 +47,10 @@ remove this App-owned business data.
 
 ## Tests and builds
 
+Run `pnpm typecheck` before building. It checks the TypeScript host and Capacitor configuration, the Nimi JavaScript and JSX sources, their declarations and tests, and the complete SillyTavern modules changed by the integration. Keep the shared entry lists in `scripts/check-nimi-types.mjs` current when adapting another upstream module. The server and renderer use their own `jsconfig.json` settings. The generated renderer bundle takes its types from the source entry.
+
+Use `pnpm lint --ignore-path=.gitignore --quiet` and `pnpm test:app` for the upstream JavaScript checks. Running `tsc` over either entire editor project also diagnoses imported third-party scripts and unrelated upstream code. Those commands can report errors on the upstream revision.
+
 `pnpm test:app` runs the unit tests and the Web and Android integration suites. For the upstream browser tests, point `ST_BASE_URL` to the supervised renderer and run `pnpm --dir tests exec playwright test`. Use `pnpm build` for the desktop renderer and host, `pnpm build:web:release` for the web bundle and `pnpm build:mobile` with `NIMI_DEV_REALM=local` for the local Android renderer.
 
 ## Resources

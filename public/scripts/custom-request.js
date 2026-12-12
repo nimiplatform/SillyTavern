@@ -21,7 +21,7 @@ import EventSourceStream from './sse-stream.js';
 /**
  * @typedef {Object} TextCompletionPayloadBase
  * @property {boolean?} [stream=false] - Whether to stream the response
- * @property {string} prompt - The text prompt for completion
+ * @property {string | (ChatCompletionMessage & {ignoreInstruct?: boolean})[]} prompt - Messages are formatted before sending.
  * @property {number} max_tokens - Maximum number of tokens to generate
  * @property {number} max_new_tokens - Alias for max_tokens
  * @property {string} [model] - Optional model name
@@ -80,7 +80,7 @@ export class TextCompletionService {
     static TYPE = 'textgenerationwebui';
 
     /**
-     * @param {Record<string, any> & TextCompletionRequestBase & {prompt: string}} custom
+     * @param {Record<string, any> & TextCompletionRequestBase & Pick<TextCompletionPayloadBase, 'prompt'>} custom
      * @returns {TextCompletionPayload}
      */
     static createRequestData({ stream = false, prompt, max_tokens, model, api_type, api_server, temperature, min_p, ...props }) {
@@ -270,7 +270,7 @@ export class TextCompletionService {
 
     /**
      * Process and send a text completion request with optional preset & instruct
-     * @param {TextCompletionPayload} requestData
+     * @param {Parameters<typeof TextCompletionService.createRequestData>[0]} input
      * @param {Object} options - Configuration options
      * @param {string?} [options.presetName] - Name of the preset to use for generation settings
      * @param {string?} [options.instructName] - Name of instruct preset for message formatting
@@ -280,11 +280,11 @@ export class TextCompletionService {
      * @returns {Promise<ExtractedData | (() => AsyncGenerator<StreamResponse>)>} If not streaming, returns extracted data; if streaming, returns a function that creates an AsyncGenerator
      * @throws {Error}
      */
-    static async processRequest(requestData, options = {}, extractData = true, signal = null) {
+    static async processRequest(input, options = {}, extractData = true, signal = null) {
         const { presetName, instructName } = options;
 
         // remove any undefined params in given request data
-        requestData = this.createRequestData(requestData);
+        let requestData = this.createRequestData(input);
 
         /** @type {InstructSettings | undefined} */
         let instructPreset;

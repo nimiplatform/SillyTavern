@@ -11,8 +11,8 @@ import { ToolInvocation } from './scripts/tool-calling';
 import { getWorldInfoSettings } from './scripts/world-info';
 
 declare global {
+    const toastr: typeof import('toastr');
     const __NIMI_APP_MOBILE_CONFIG__: Parameters<typeof import('@nimiplatform/app-shell/mobile').createMobileNimiAppSession>[0];
-    const __NIMI_APP_SHELL_BOOTSTRAP__: import('@nimiplatform/app-shell').NimiShellBootstrap;
 
     // Custom types
     type InstructSettings = typeof power_user.instruct;
@@ -45,10 +45,7 @@ declare global {
         date_last_chat?: MessageTimestamp;
     }
 
-    interface ChatFile extends Array<ChatMessage> {
-        [index: number]: ChatMessage;
-        0?: ChatHeader;
-    }
+    type ChatFile = ChatMessage[] | [ChatHeader, ...ChatMessage[]];
 
     interface ChatHeader {
         chat_metadata: ChatMetadata;
@@ -81,7 +78,7 @@ declare global {
         swipe_info?: SwipeInfo[];
         swipe_id?: number;
         extra?: ChatMessageExtra;
-    };
+    }
 
     interface SwipeInfo {
         send_date?: MessageTimestamp;
@@ -170,7 +167,7 @@ declare global {
     // Global namespace modules
     interface Window {
         acceptSillyMobileScope: typeof import('./scripts/nimi/mobile-workspace').acceptSillyMobileScope;
-        toastr: Toastr;
+        toastr: typeof import('toastr');
         ai: any;
     }
 

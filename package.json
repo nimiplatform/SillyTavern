@@ -145,6 +145,7 @@
     "build:electron": "node scripts/nimi-build-electron.mjs",
     "build": "pnpm run build:nimi-renderer && pnpm run build:electron",
     "build:electron:production": "pnpm run build && node scripts/nimi-package-electron.mjs",
+    "typecheck": "node scripts/check-nimi-types.mjs && tsc --noEmit -p tests/jsconfig.json",
     "test:app": "pnpm --dir tests run test:unit && pnpm run test:web",
     "dev": "nimi-app dev --shell electron",
     "dev:shell": "nimi-app dev",

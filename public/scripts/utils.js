@@ -1702,7 +1702,7 @@ export function convertTextToBase64(text) {
      * return `true` if `Uint8Array.prototype.toBase64` function is supported.
      * @see {@link https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Uint8Array/toBase64|MDN Reference}
      */
-    if ('toBase64' in Uint8Array.prototype) {
+    if ('toBase64' in utf8Bytes && typeof utf8Bytes.toBase64 === 'function') {
         return utf8Bytes.toBase64();
     }
     // Creates binary string, where each character's code point directly matches the byte value (0-255).

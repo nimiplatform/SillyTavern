@@ -713,14 +713,6 @@ async function getRawSummaryPrompt(context, prompt) {
     return { rawPrompt, lastUsedIndex };
 }
 
-
-/**
- * Call the Extras API to summarize the provided text.
- * @param {string} text Text to summarize
- * @returns {Promise<string>} Summarized text
- */
-
-
 function onMemoryRestoreClick() {
     const context = getContext();
     const content = $('#memory_contents').val();
