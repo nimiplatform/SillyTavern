@@ -22,7 +22,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
         manifestYaml,
         { NIMI_WEB_VERSION: '1.19.8' },
         'same-origin-cookie',
-        { root },
+        { root, production: false },
     );
     const { bundleInfo, assets } = collectHostedWebBundle(hosted);
     assert.equal(bundleInfo.format, 'nimi.web-bundle/v1');
@@ -106,7 +106,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
         const archive = path.join(temp, 'out.zip');
         const dir = path.join(temp, 'site');
         await buildHostedWebStaticDir({ root, outDir: dir, releaseVersion: '1.19.8', bundleInfo, assets });
-        await packHostedWeb(dir, archive, { root });
+        await packHostedWeb(dir, archive, { root, production: false });
         const { readdir } = await import('node:fs/promises');
         const files = new Set();
         const collect = async rel => {
@@ -215,7 +215,7 @@ test('pc-app-tunnel routes stay 1:1 with manifest, pass Kit sanitization with ze
         manifestYaml,
         { NIMI_WEB_VERSION: '1.19.8' },
         'same-origin-cookie',
-        { root },
+        { root, production: false },
     );
     const { bundleInfo } = collectHostedWebBundle(hosted);
     assert.deepEqual(bundleInfo.remote_access.routes, SILLYTAVERN_MANIFEST_TUNNEL_ROUTES);
