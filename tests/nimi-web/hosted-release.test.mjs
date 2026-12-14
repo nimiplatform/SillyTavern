@@ -13,6 +13,8 @@ import { REMOTE_TUNNEL_STREAM_KIND, matchTunnelRoute, sanitizeTunnelRouteRule } 
 import { SILLYTAVERN_MANIFEST_TUNNEL_ROUTES, SILLYTAVERN_TUNNEL_ROUTES } from '../../src/electron/tunnel-routes.mjs';
 import { renderWebIndexHtml, renderWebLoginTemplate, rewriteReleaseModuleSpecifiers, collectHostedWebBundle, buildHostedWebStaticDir } from '../../scripts/nimi-web-bundle.mjs';
 
+const { version } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+
 test('hosted Web HTML and module rewrites version all executable assets, remove inline scripts, and emit zero /runtime leaks', async () => {
     const root = process.cwd();
     const manifestYaml = await readFile(path.join(root, 'nimi.app.yaml'), 'utf8');
@@ -20,7 +22,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
     const loginHtml = await readFile(path.join(root, 'public/login.html'), 'utf8');
     const hosted = hostedWebViteConfig(
         manifestYaml,
-        { NIMI_WEB_VERSION: '1.19.8' },
+        { NIMI_WEB_VERSION: version },
         'same-origin-cookie',
         { root, production: false },
     );
@@ -28,7 +30,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
     assert.equal(bundleInfo.format, 'nimi.web-bundle/v1');
     assert.equal(bundleInfo.app_id, 'org.nimiplatform.sillytavern');
     assert.equal(bundleInfo.slug, 'sillytavern');
-    assert.equal(bundleInfo.version, '1.19.8');
+    assert.equal(bundleInfo.version, version);
     assert.equal(bundleInfo.client_id, 'org.nimiplatform.sillytavern.web');
     assert.equal(bundleInfo.origin, 'https://sillytavern.nimi.xyz');
     assert.equal(bundleInfo.redirect_uri, 'https://sillytavern.nimi.xyz/');
@@ -47,18 +49,18 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
     assert.equal(bundleInfo.shell_bootstrap?.remoteAccess?.mode, 'pc-app-tunnel');
     assert.equal(bundleInfo.shell_bootstrap?.aiSlots?.length, 6);
 
-    const html = renderWebIndexHtml(original, { releaseVersion: '1.19.8' });
+    const html = renderWebIndexHtml(original, { releaseVersion: version });
     assert.ok(html.includes('<base href="/">'));
-    assert.ok(html.includes('data-nimi-asset-base="/_releases/1.19.8"'));
+    assert.ok(html.includes(`data-nimi-asset-base="/_releases/${version}"`));
     const scriptTags = [...html.matchAll(/<script\b([^>]*)>/giu)].map(match => match[1]);
     assert.ok(scriptTags.length >= 17);
     for (const attrs of scriptTags) {
         if (attrs.includes('type="application/json"')) continue;
         const src = /\bsrc="([^"]+)"/u.exec(attrs)?.[1];
-        assert.ok(src?.startsWith('/_releases/1.19.8/'), `unversioned or inline script: ${attrs}`);
+        assert.ok(src?.startsWith(`/_releases/${version}/`), `unversioned or inline script: ${attrs}`);
     }
     for (const match of html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/giu)) {
-        assert.ok(match[1].startsWith('/_releases/1.19.8/'), `unversioned stylesheet: ${match[1]}`);
+        assert.ok(match[1].startsWith(`/_releases/${version}/`), `unversioned stylesheet: ${match[1]}`);
     }
 
     const sanitizedLogin = renderWebLoginTemplate(loginHtml);
@@ -72,12 +74,12 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
         "const keep = '/script.js stays literal text';",
         "async function boot() { await import('/scripts/login.js'); await import('/scripts/extensions/third-party/custom/index.js'); }",
     ].join('\n');
-    const rewritten = rewriteReleaseModuleSpecifiers(sampleCode, 'sample.js', '1.19.8');
-    assert.ok(rewritten.includes("from '/_releases/1.19.8/script.js'"));
-    assert.ok(rewritten.includes("from '/_releases/1.19.8/lib.js'"));
-    assert.ok(rewritten.includes("from '/_releases/1.19.8/scripts/i18n.js'"));
+    const rewritten = rewriteReleaseModuleSpecifiers(sampleCode, 'sample.js', version);
+    assert.ok(rewritten.includes(`from '/_releases/${version}/script.js'`));
+    assert.ok(rewritten.includes(`from '/_releases/${version}/lib.js'`));
+    assert.ok(rewritten.includes(`from '/_releases/${version}/scripts/i18n.js'`));
     assert.ok(rewritten.includes("const keep = '/script.js stays literal text';"));
-    assert.ok(rewritten.includes("import('/_releases/1.19.8/scripts/login.js')"));
+    assert.ok(rewritten.includes(`import('/_releases/${version}/scripts/login.js')`));
     assert.ok(rewritten.includes("import('/scripts/extensions/third-party/custom/index.js')"));
 
     if (!existsSync(path.join(root, 'public/lib.bundle.js'))
@@ -105,7 +107,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
     try {
         const archive = path.join(temp, 'out.zip');
         const dir = path.join(temp, 'site');
-        await buildHostedWebStaticDir({ root, outDir: dir, releaseVersion: '1.19.8', bundleInfo, assets });
+        await buildHostedWebStaticDir({ root, outDir: dir, releaseVersion: version, bundleInfo, assets });
         await packHostedWeb(dir, archive, { root, production: false });
         const { readdir } = await import('node:fs/promises');
         const files = new Set();
@@ -119,7 +121,7 @@ test('hosted Web HTML and module rewrites version all executable assets, remove 
         await collect('');
         for (const name of files) {
             if (name.startsWith('_releases/') || /\.(?:[cm]?js|css|wasm)$/iu.test(name)) {
-                assert.ok(name.startsWith('_releases/1.19.8/'), `unversioned executable asset: ${name}`);
+                assert.ok(name.startsWith(`_releases/${version}/`), `unversioned executable asset: ${name}`);
             }
         }
         for (const match of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/giu)) {
@@ -213,7 +215,7 @@ test('pc-app-tunnel routes stay 1:1 with manifest, pass Kit sanitization with ze
     const manifestYaml = await readFile(path.join(root, 'nimi.app.yaml'), 'utf8');
     const hosted = hostedWebViteConfig(
         manifestYaml,
-        { NIMI_WEB_VERSION: '1.19.8' },
+        { NIMI_WEB_VERSION: version },
         'same-origin-cookie',
         { root, production: false },
     );

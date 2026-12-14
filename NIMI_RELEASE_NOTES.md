@@ -1,6 +1,8 @@
-# 1.19.9-nimi.2 — Local rehearsal candidate
+# SillyTavern 1.19.9 for Nimi
 
-The PC, Web and Android clients use the v2 workspace integration. Install matching clients and select the required permissions in Nimi Home. Prompt token counting uses preference read access. Saving preferences and updating statistics still require write access. Existing PC character cards and chat archives retain their storage location.
+- Choose models for chat, embeddings, images and speech in Nimi Center.
+- Keep the Web view when reconnecting to the same authorized PC workspace.
+- Ignore late updates from earlier sessions and show where to grant access in Home.
 
 # 1.19.8 — Upstream 1.19.1 sync, PC workspace provider and bilingual storefront
 
