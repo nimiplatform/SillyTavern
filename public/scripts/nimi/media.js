@@ -3,6 +3,7 @@ import { beginNimiOperation, getNimiClient, requireNimiCapability, getNimiResour
 import { serializeNimi } from './history.js';
 import { sendNimiText } from './text.js';
 import { toSdkInput, toSdkOptions } from './mobile-bridge.js';
+import { buildNimiImageSpec, resolveNimiImageSpec } from './image-options.js';
 
 const contracts = { 'image-generate': 'image.generate', 'speech-synthesize': 'audio.synthesize', 'speech-transcribe': 'audio.transcribe' };
 function mediaContract(type) {
@@ -64,14 +65,15 @@ export async function runNimiMediaJob(spec, { signal, onSubmitted, inputAssets =
     try {
         const selection = await requireNimiCapability(contract);
         operation.guard();
+        const effectiveSpec = spec.type === 'image-generate' ? resolveNimiImageSpec(spec, selection) : spec;
         const inputs = [...inputAssets];
-        await saveRecord(id, { status: 'submitting', clientSubmissionId: id, scenarioType: spec.type, resourceIdentity: getNimiResourceIdentity(selection), input: spec }, inputs, operation.signal);
+        await saveRecord(id, { status: 'submitting', clientSubmissionId: id, scenarioType: effectiveSpec.type, resourceIdentity: getNimiResourceIdentity(selection), input: effectiveSpec }, inputs, operation.signal);
         operation.guard();
         const submitOptions = {
             selection: { slotId },
             clientSubmissionId: id,
         };
-        const submitted = await getNimiClient().ai.scenarioJobs.submit(toSdkInput(spec), toSdkInput(submitOptions));
+        const submitted = await getNimiClient().ai.scenarioJobs.submit(toSdkInput(effectiveSpec), toSdkInput(submitOptions));
         job = submitted.job;
         if (operation.signal.aborted) {
             await getNimiClient().ai.scenarioJobs.cancel(job.jobId, 'sillytavern-canceled-during-submission');
@@ -127,21 +129,10 @@ export async function generateNimiImage(prompt, negativePrompt, settings, signal
             const sha256 = `sha256:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
             inputAssets.push({ role: 'input', artifactId: upload.artifactId, bytes, mimeType, sizeBytes: bytes.length, sha256 });
         }
-        const overrides = settings.nimi_image_overrides || {};
-        return await runNimiMediaJob({
-            type: 'image-generate',
-            prompt,
-            negativePrompt: overrides.negative !== false ? negativePrompt : '',
-            size: overrides.size !== false ? `${settings.width}x${settings.height}` : '',
-            aspectRatio: settings.nimi_aspect_ratio || '',
-            quality: '',
-            style: '',
-            ...(referenceImageArtifactId
-                ? { inputs: [{ role: 'reference', ref: { artifactId: referenceImageArtifactId }, mediaKind: 'image' }] }
-                : {}),
-            ...(overrides.seed !== false && settings.seed >= 0 ? { seed: Number(settings.seed) } : {}),
-            ...(referenceUrl && Number.isFinite(settings.strength) ? { strength: settings.strength } : {}),
-        }, { signal: operation.signal, inputAssets });
+        return await runNimiMediaJob(
+            buildNimiImageSpec(prompt, negativePrompt, settings, referenceImageArtifactId, Boolean(referenceUrl)),
+            { signal: operation.signal, inputAssets },
+        );
     } finally { operation.end(); }
 }
 export async function synthesizeNimiSpeech(text, voiceId, settings, signal) {
