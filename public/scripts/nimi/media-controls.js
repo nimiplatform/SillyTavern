@@ -81,7 +81,7 @@ export function mountNimiMediaControls(container) {
                                 await eventSource.emit(event_types.MESSAGE_RECEIVED, context.chat.length - 1);
                                 assertNimiScope(scope);
                                 await context.saveChat(); await refresh.click();
-                            } catch (error) { issue.textContent = `Image edit failed: ${error.message}`; } finally { edit.disabled = false; }
+                            } catch (error) { issue.textContent = error?.name === 'AbortError' ? 'Image edit stopped.' : `Image edit failed: ${error?.message || error}`; } finally { edit.disabled = false; }
                         }); row.append(edit);
                     }
                 }

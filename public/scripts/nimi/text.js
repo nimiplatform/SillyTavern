@@ -65,7 +65,7 @@ async function retainTextFailure(error, operation) {
 export async function sendNimiText(type, data, signal) {
     const operation = beginNimiOperation(signal);
     try {
-        const selection = await requireNimiCapability('text.generate');
+        const selection = await requireNimiCapability('text.generate', { prompt: type !== 'quiet' });
         operation.guard();
         let messages = combineInitialSystemParagraphs(await toNimiMessages(data.messages, part => uploadPart(part, operation)));
         const history = messages.map(message => ({ ...message, content: message.content.length ? message.content : '' }));
@@ -92,6 +92,7 @@ export async function sendNimiText(type, data, signal) {
             ...(data.tools?.length ? { tools: data.tools.map(tool => ({ type: 'function', name: tool.function.name, description: tool.function.description, inputSchema: tool.function.parameters })), toolChoice: data.tool_choice || 'auto' } : {}),
             ...(data.json_schema ? { responseFormat: { type: 'json-schema', name: data.json_schema.name, schema: data.json_schema.value,
                 ...(data.json_schema.description ? { description: data.json_schema.description } : {}), ...(data.json_schema.strict !== undefined ? { strict: data.json_schema.strict } : {}) } } : {}) };
+        const activeTools = (data.tools || []).map(tool => tool.function.name);
         const declarations = new Map((request.tools || []).map(tool => [tool.name, tool]));
         for (const message of data.messages) {
             const receipt = resolveNimiReceipt(message);
@@ -109,7 +110,7 @@ export async function sendNimiText(type, data, signal) {
             for (let index = 0; index < count; index++) {
                 const result = await executeCandidate(request, operation);
                 results.push(result);
-                receipts.push({ ...resultReceipt(result, identity, operation.scope), tools: serializeNimi(request.tools || []) });
+                receipts.push({ ...resultReceipt(result, identity, operation.scope), tools: serializeNimi(request.tools || []), activeTools });
             }
             operation.end();
             return { ...stResult(results[0], receipts[0]), nimiCandidates: receipts,
@@ -159,7 +160,7 @@ export async function sendNimiText(type, data, signal) {
                             toolCalls: outputItems.filter(item => item.type === 'tool-call').map(item => item.toolCall) });
                     }
                     candidates.push(result.text);
-                    receipts.push({ ...resultReceipt(result, identity, operation.scope), tools: serializeNimi(request.tools || []) });
+                    receipts.push({ ...resultReceipt(result, identity, operation.scope), tools: serializeNimi(request.tools || []), activeTools });
                 }
                 yield { text: candidates[0], swipes: candidates.slice(1), toolCalls: stCalls(receipts[0].result),
                     state: { reasoning: '', images: [], nimiScope: operation.scope, nimi: receipts[0], nimiCandidates: receipts } };

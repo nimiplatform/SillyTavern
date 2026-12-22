@@ -398,7 +398,7 @@ function processTriggers(chat, _, abort, type) {
         }
 
         abort(true);
-        setTimeout(() => generatePicture(initiators.interactive, {}, subject, message), 1);
+        setTimeout(() => { void generatePicture(initiators.interactive, {}, subject, message).catch(() => {}); }, 1);
     } catch {
         console.log('SD: Failed to process triggers.');
     }
@@ -838,7 +838,7 @@ async function refinePrompt(prompt, args = null) {
         if (refinedPrompt) {
             return String(refinedPrompt);
         } else {
-            throw new Error('Generation aborted by user.');
+            throw new DOMException('Generation aborted by user.', 'AbortError');
         }
     }
 
@@ -2994,26 +2994,32 @@ async function generatePicture(initiator, args, trigger, message, callback) {
     let negativePromptPrefix = args?.negative || '';
     let imagePath = '';
 
-    const stopListener = () => abortController.abort('Aborted by user');
+    const stopListener = () => abortController.abort(new DOMException('Image generation aborted by user.', 'AbortError'));
 
     let loaderHandle = ActionLoaderHandle.EMPTY;
 
     try {
+        if (typeof args?._abortController?.addEventListener === 'function') {
+            args._abortController.addEventListener('abort', stopListener);
+            if (args._abortController.signal?.aborted) {
+                stopListener();
+            }
+        }
+        abortController.signal.throwIfAborted();
+
         const combineNegatives = (prefix) => { negativePromptPrefix = combinePrefixes(negativePromptPrefix, prefix); };
 
         // generate the text prompt for the image
         let prompt = await getPrompt(generationType, message, trigger, quietPrompt, combineNegatives);
+        abortController.signal.throwIfAborted();
         assertNimiScope(scope);
 
         // Extension hook for prompt processing
         const eventData = { prompt, generationType, message, trigger };
         await eventSource.emit(event_types.SD_PROMPT_PROCESSING, eventData);
+        abortController.signal.throwIfAborted();
         assertNimiScope(scope);
         prompt = eventData.prompt; // Allow extensions to modify the prompt
-
-        if (typeof args?._abortController?.addEventListener === 'function') {
-            args._abortController.addEventListener('abort', stopListener);
-        }
 
         // Show non-blocking stoppable toast for this generation
         loaderHandle = loader.show({
@@ -3027,7 +3033,7 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         // generate the image
         imagePath = await sendGenerationRequest(generationType, prompt, negativePromptPrefix, characterName, callback, initiator, abortController.signal);
     } catch (err) {
-        if (err.name === 'AbortError' || abortController.signal.aborted) {
+        if (err?.name === 'AbortError' || abortController.signal.aborted) {
             console.log('SD: Image generation aborted by user');
             toastr.info('Image generation stopped.', 'Image Generation');
             return;
@@ -3036,11 +3042,14 @@ async function generatePicture(initiator, args, trigger, message, callback) {
         console.trace(err);
         // errors here are most likely due to text generation failure
         // sendGenerationRequest mostly deals with its own errors
-        const reason = err.error?.message || err.message || 'Unknown error';
+        const reason = err?.error?.message || err?.message || 'Unknown error';
         const errorText = t`Could not generate the image. ${reason}`;
         toastr.error(errorText, 'Image Generation');
         throw new Error(errorText);
     } finally {
+        if (typeof args?._abortController?.removeEventListener === 'function') {
+            args._abortController.removeEventListener('abort', stopListener);
+        }
         restoreOriginalDimensions(dimensions);
         await loaderHandle.hide();
     }
@@ -3287,7 +3296,9 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
     const negativePrompt = substituteParams(combinePrefixes(additionalNegativePrefix, negativePrefix));
 
     const scope = captureNimiScope();
+    signal?.throwIfAborted();
     const record = await generateNimiImage(prefixedPrompt, negativePrompt, extension_settings.sd, signal);
+    signal?.throwIfAborted();
     assertNimiScope(scope);
     const asset = record.assets.find(asset => asset.mimeType.startsWith('image/'));
     if (!asset) throw new Error('Nimi completed without an image artifact.');
@@ -3642,19 +3653,10 @@ async function sdMessageButton($icon, { animate } = {}) {
 
     const classes = { busy: 'fa-hourglass', idle: 'fa-paintbrush', animation: 'fa-fade' };
     const context = getContext();
-    const abortController = (() => {
-        const nativeElement = $icon.get(0);
-        if (buttonAbortControllers.has(nativeElement)) {
-            return buttonAbortControllers.get(nativeElement);
-        } else {
-            const controller = new AbortController();
-            buttonAbortControllers.set(nativeElement, controller);
-            return controller;
-        }
-    })();
+    const nativeElement = $icon.get(0);
 
     if ($icon.hasClass(classes.busy)) {
-        abortController.abort('Aborted by user');
+        buttonAbortControllers.get(nativeElement)?.abort(new DOMException('Image generation aborted by user.', 'AbortError'));
         console.log('SD: Image generation aborted by user');
         return;
     }
@@ -3670,6 +3672,47 @@ async function sdMessageButton($icon, { animate } = {}) {
         return;
     }
 
+    const existingMedia = Array.isArray(message.extra?.media) ? message.extra.media : [];
+    const mediaIndex = message.extra?.media_index;
+
+    /** @type {MediaAttachment} */
+    const selectedMedia = existingMedia.length > 0
+        ? (existingMedia[mediaIndex] ?? existingMedia[existingMedia.length - 1])
+        : { url: '', title: message.mes, type: MEDIA_TYPE.IMAGE, generation_type: generationMode.FREE };
+
+    if (animate && existingMedia.length > 0) {
+        const index = existingMedia.indexOf(selectedMedia);
+        $media = messageElement.find(`.mes_media_container[data-index="${index}"]`).find('.mes_img, .mes_video');
+    }
+
+    const scope = captureNimiScope();
+    const abortController = new AbortController();
+    buttonAbortControllers.set(nativeElement, abortController);
+    let newMediaAttachment = null;
+    try {
+        newMediaAttachment = await generateMediaSwipe(
+            selectedMedia,
+            message,
+            () => setBusyIcon(true),
+            () => setBusyIcon(false),
+            abortController,
+        );
+    } finally {
+        if (buttonAbortControllers.get(nativeElement) === abortController) {
+            buttonAbortControllers.delete(nativeElement);
+        }
+    }
+
+    if (!newMediaAttachment || abortController.signal.aborted) {
+        return;
+    }
+
+    try {
+        assertNimiScope(scope);
+    } catch {
+        return;
+    }
+
     if (!message.extra || typeof message.extra !== 'object') {
         message.extra = {};
     }
@@ -3680,28 +3723,6 @@ async function sdMessageButton($icon, { animate } = {}) {
 
     if (!message.extra.media.length && !message.extra.media_display) {
         message.extra.media_display = MEDIA_DISPLAY.GALLERY;
-    }
-
-    /** @type {MediaAttachment} */
-    const selectedMedia = message.extra.media.length > 0
-        ? (message.extra.media[message.extra.media_index] ?? message.extra.media[message.extra.media.length - 1])
-        : { url: '', title: message.mes, type: MEDIA_TYPE.IMAGE, generation_type: generationMode.FREE };
-
-    if (animate && message.extra.media.length > 0) {
-        const index = message.extra.media.indexOf(selectedMedia);
-        $media = messageElement.find(`.mes_media_container[data-index="${index}"]`).find('.mes_img, .mes_video');
-    }
-
-    const newMediaAttachment = await generateMediaSwipe(
-        selectedMedia,
-        message,
-        () => setBusyIcon(true),
-        () => setBusyIcon(false),
-        abortController,
-    );
-
-    if (!newMediaAttachment) {
-        return;
     }
 
     // If already contains an image and it's not inline - leave it as is
@@ -3750,7 +3771,7 @@ async function writePromptFields(characterId) {
  * @returns {Promise<MediaAttachment|null>} - A promise that resolves to the newly generated media attachment, or null if generation failed or was aborted.
  */
 async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete, abortController = new AbortController()) {
-    const stopListener = () => abortController.abort('Aborted by user');
+    const stopListener = () => abortController.abort(new DOMException('Image generation aborted by user.', 'AbortError'));
     const generationType = mediaAttachment.generation_type ?? message?.extra?.generationType ?? generationMode.FREE;
     let dimensions = { width: extension_settings.sd.width, height: extension_settings.sd.height };
     extension_settings.sd.original_seed = extension_settings.sd.seed;
@@ -3767,13 +3788,14 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
 
     try {
         const callback = (_a, _b, _c, _d, _e, _f, format) => { result.type = isVideo(format) ? MEDIA_TYPE.VIDEO : MEDIA_TYPE.IMAGE; };
-        const savedPrompt = mediaAttachment.title ?? message.extra.title ?? '';
-        const savedNegative = mediaAttachment.negative ?? message.extra.negative ?? '';
+        const savedPrompt = mediaAttachment.title ?? message.extra?.title ?? '';
+        const savedNegative = mediaAttachment.negative ?? message.extra?.negative ?? '';
         const refineArgs = {
             negative: savedNegative,
             resolution: mediaAttachment.width && mediaAttachment.height ? `${mediaAttachment.width}x${mediaAttachment.height}` : null,
         };
         const prompt = await refinePrompt(savedPrompt, refineArgs);
+        abortController.signal.throwIfAborted();
         dimensions = setTypeSpecificDimensions(generationType, refineArgs.resolution ? mediaAttachment : null);
 
         const context = getContext();
@@ -3799,6 +3821,16 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
             result.width = mediaAttachment.width;
             result.height = mediaAttachment.height;
         }
+    } catch (err) {
+        if (err?.name === 'AbortError' || abortController.signal.aborted) {
+            console.log('SD: Image generation aborted by user');
+            toastr.info('Image generation stopped.', 'Image Generation');
+            return null;
+        }
+        console.error('SD: Image swipe generation failed', err);
+        const reason = err?.error?.message || err?.message || 'Unknown error';
+        toastr.error(t`Could not generate the image. ${reason}`, 'Image Generation');
+        return null;
     } finally {
         onComplete();
         restoreOriginalDimensions(dimensions);
@@ -3807,7 +3839,7 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
         await loaderHandle.hide();
     }
 
-    if (!result.url) {
+    if (abortController.signal.aborted || !result.url) {
         return null;
     }
 
@@ -3960,6 +3992,12 @@ function registerFunctionTool() {
             if (!args) throw new Error('Missing arguments');
             if (!args.prompt) throw new Error('Missing prompt');
             const url = await generatePicture(initiators.tool, {}, args.prompt);
+            if (!url) {
+                throw Object.assign(
+                    new DOMException('Image generation aborted by user.', 'AbortError'),
+                    { confirmedFailure: true, unconfirmed: false },
+                );
+            }
             return encodeURI(url);
         },
     });
@@ -3980,7 +4018,7 @@ export async function init() {
                 const url = await generatePicture(initiators.command, args, String(trigger));
 
                 // Save override width/height into a message result
-                if (!isTrueBoolean(args?.quiet?.toString()) && Object.hasOwn(args, 'width') && Object.hasOwn(args, 'height')) {
+                if (url && !isTrueBoolean(args?.quiet?.toString()) && Object.hasOwn(args, 'width') && Object.hasOwn(args, 'height')) {
                     const context = getContext();
                     const message = context.chat.at(-1);
                     if (Array.isArray(message?.extra?.media) && message.extra.media.length > 0) {
@@ -3993,7 +4031,7 @@ export async function init() {
                     }
                 }
 
-                return url;
+                return url || '';
             } catch (error) {
                 console.error('Failed to generate image:', error);
                 return '';

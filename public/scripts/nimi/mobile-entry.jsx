@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMobileNimiAppSession, ensureNimiShellMounted, installNimiShellPreload } from '@nimiplatform/app-shell/mobile';
-import { MobileWorkspaceState } from './mobile-state.js';
+import { MobileWorkspaceState, resolveMobileLifecycleState } from './mobile-state.js';
 import { saveAndroidFile, saveAndroidStream, savedFileMessage } from './mobile-save.js';
 
 const MOBILE_REMOTE_ACCESS = __NIMI_APP_SHELL_BOOTSTRAP__?.remoteAccess;
@@ -72,7 +72,9 @@ function Workspace({ scope, state, saveFile }) {
         return () => window.removeEventListener('message', ready);
     }, [scope, state, saveFile]);
     const reconnect = async fresh => {
-        if (fresh) state.clearSession();
+        if (fresh) {
+            state.retire();
+        }
         session.disconnectRuntime();
         await session.connectRuntime();
     };
@@ -85,7 +87,7 @@ function Workspace({ scope, state, saveFile }) {
     </>;
 }
 
-function IdentityWorkspace({ identity, snapshot }) {
+function IdentityWorkspace({ identity, snapshot, lifecycle, retireEpoch }) {
     const input = useRef(null);
     const [state] = useState(() => new MobileWorkspaceState(identity.signal, intent => {
         const element = input.current;
@@ -93,6 +95,7 @@ function IdentityWorkspace({ identity, snapshot }) {
         element.accept = intent.accept; element.multiple = intent.multiple; element.click();
     }));
     const [saved, setSaved] = useState('');
+    const lastRetiredEpochRef = useRef(0);
     const [saveFile] = useState(() => async (blob, name, signal, stream) => {
         setSaved(copy(`Saving ${name} to this device…`, `正在将 ${name} 保存到此设备…`));
         try {
@@ -103,11 +106,21 @@ function IdentityWorkspace({ identity, snapshot }) {
     });
     useSyncExternalStore(state.subscribe, state.getRevision);
     useEffect(() => {
+        const epochAdvanced = retireEpoch !== lastRetiredEpochRef.current;
+        if (lifecycle.shouldRetire || epochAdvanced) {
+            lastRetiredEpochRef.current = retireEpoch;
+            state.retire();
+            setSaved('');
+        }
+    }, [lifecycle.shouldRetire, lifecycle.mode, retireEpoch, state]);
+    useEffect(() => () => state.retire(), [state]);
+    useEffect(() => {
         const element = input.current, cancel = () => state.canceled();
         element?.addEventListener('cancel', cancel); return () => element?.removeEventListener('cancel', cancel);
     }, [state]);
     const selection = state.selection;
-    const scope = snapshot.runtime.status === 'connected' ? snapshot.runtime.scope : null;
+    const scope = lifecycle.scope;
+    const workspaceViewKey = lifecycle.workspaceViewKey;
     return <>
         <input ref={input} type="file" hidden aria-label={copy('Choose a file on Android', '在安卓设备上选择文件')} onChange={event => {
             const files = Array.from(event.currentTarget.files || []); event.currentTarget.value = ''; state.selected(files);
@@ -121,7 +134,7 @@ function IdentityWorkspace({ identity, snapshot }) {
         </section>}
         {saved && <p className="silly-mobile-notice" role="status">{saved}</p>}
         {scope
-            ? <Workspace key={scope.viewKey} scope={scope} state={state} saveFile={saveFile}/>
+            ? <Workspace key={workspaceViewKey || scope.viewKey} scope={scope} state={state} saveFile={saveFile}/>
             : <section className="silly-mobile-notice" role="status">
                 {snapshot.issue && <p>{snapshot.issue.message}</p>}
                 <button type="button" onClick={() => shell.openCenter({ section: 'account' })}>{copy('Connect PC', '连接电脑')}</button>
@@ -131,7 +144,31 @@ function IdentityWorkspace({ identity, snapshot }) {
 
 function App() {
     const snapshot = useMobileSessionSnapshot();
+    const lifecycleRef = useRef(resolveMobileLifecycleState(session.getSnapshot()));
+    const retireEpochRef = useRef(0);
+    const [, setLifecycleTick] = useState(0);
     const [, setLanguage] = useState(currentLanguage);
+    useEffect(() => {
+        const apply = (nextSnapshot, detail = null) => {
+            const nextLifecycle = resolveMobileLifecycleState(nextSnapshot, lifecycleRef.current, detail);
+            if (nextLifecycle.shouldRetire) {
+                retireEpochRef.current += 1;
+            }
+            lifecycleRef.current = nextLifecycle;
+            setLifecycleTick((tick) => tick + 1);
+        };
+        const onScopeChange = (event) => apply(shell.snapshot, event.detail ?? null);
+        const onStateChange = (event) => apply(event.detail?.snapshot ?? shell.snapshot, null);
+        const onRevoked = () => apply(shell.snapshot, { reason: 'revoked', scope: null, viewKey: null, retained: false });
+        shell.addEventListener('nimi:scope-change', onScopeChange);
+        shell.addEventListener('nimi:state-change', onStateChange);
+        shell.addEventListener('nimi:revoked', onRevoked);
+        return () => {
+            shell.removeEventListener('nimi:scope-change', onScopeChange);
+            shell.removeEventListener('nimi:state-change', onStateChange);
+            shell.removeEventListener('nimi:revoked', onRevoked);
+        };
+    }, []);
     useEffect(() => {
         const syncLanguage = event => {
             if (event.key !== 'language' && event.key !== null) return;
@@ -141,15 +178,17 @@ function App() {
         window.addEventListener('storage', syncLanguage);
         return () => window.removeEventListener('storage', syncLanguage);
     }, []);
+    const lifecycle = resolveMobileLifecycleState(snapshot, lifecycleRef.current, null);
+    lifecycleRef.current = lifecycle;
     const identity = snapshot.identity.status === 'signed-in' ? snapshot.identity : null;
-    if (!identity) return null;
+    if (!identity || lifecycle.mode === 'revoked' || lifecycle.mode === 'signed-out' || lifecycle.mode === 'inactive') return null;
 
     return <div className="silly-mobile-shell">
         <details className="silly-mobile-about">
             <summary>{copy('PC workspace', '电脑工作区')}</summary>
             <p>{copy("Keep SillyTavern running on your PC. Characters, chats, business accounts and original files stay there. This App uses Nimi's configured resources and saves exports to this device.", '请保持电脑上的 SillyTavern 运行。角色、对话、应用账号和原始文件保存在电脑上，导出的文件保存到本机。')}</p>
         </details>
-        <IdentityWorkspace key={identity.viewKey} identity={identity} snapshot={snapshot}/>
+        <IdentityWorkspace key={identity.viewKey} identity={identity} snapshot={snapshot} lifecycle={lifecycle} retireEpoch={retireEpochRef.current}/>
     </div>;
 }
 

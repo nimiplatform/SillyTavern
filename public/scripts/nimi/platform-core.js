@@ -1,11 +1,11 @@
 /* global __NIMI_APP_SHELL_BOOTSTRAP__ */
-import { isNimiWeb, getSillyWebScope } from './web-runtime.js';
+import { isNimiWeb, getSillyWebScope, isSnapshotRevoked, resolveStableViewKey } from './web-runtime.js';
 import { toSdkInput } from './mobile-bridge.js';
 import { createNimiLocalAppTextModel } from '@nimiplatform/sdk/ai';
 import { createNimiLocalAppRuntimeScenarioJobClient } from '@nimiplatform/sdk/app';
 import { observeNimiRuntimeScenarioJob } from '@nimiplatform/sdk/runtime';
 import { ScenarioType } from '@nimiplatform/sdk/runtime/generated';
-import { getNimiShell } from '@nimiplatform/app-shell';
+import { getNimiShell, isNimiConnectionRequiredResult } from '@nimiplatform/app-shell';
 import { planAppAiChatReplay } from '@nimiplatform/kit/features/chat/runtime';
 
 /** @type {import('@nimiplatform/app-shell').NimiShellBootstrap | undefined} */
@@ -38,6 +38,8 @@ export function createNimiPlatform({
     const slotReads = new Map();
     let scopeReader = () => '';
     let epoch = 0;
+    let desktopViewKey = null;
+    let desktopRevocationLocked = false;
     const operations = new Set();
 
     function initNimiDesktopShell() {
@@ -188,11 +190,41 @@ export function createNimiPlatform({
         return result.value;
     }
 
-    async function requireNimiCapability(contract) {
+    function resolveActiveShell() {
+        if (typeof document === 'undefined') return null;
+        const localShell = getNimiShell(document);
+        if (localShell) return localShell;
+        if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+            try {
+                return getNimiShell(window.parent.document);
+            } catch {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    async function requireNimiCapability(contract, { prompt = false } = {}) {
+        const slot = slotForContract(contract);
+        const shell = prompt ? resolveActiveShell() : null;
+        if (shell && !shell.scope) {
+            const gate = shell.requireRuntime({ feature: slot.label, action: 'ai', slotId: slot.slotId });
+            if (isNimiConnectionRequiredResult(gate)) {
+                const message = globalThis.document?.documentElement.lang.startsWith('zh')
+                    ? `请先通过 Nimi 中心连接后再使用「${slot.label}」。`
+                    : `Connect through Nimi Center to use ${slot.label}.`;
+                throw Object.assign(new Error(message), { reasonCode: gate.reasonCode, prompted: gate.prompted });
+            }
+        }
         await refreshNimiConfig(contract);
         const selection = getNimiSelection(contract);
         if (selection?.state !== 'ready') {
-            const slot = slotForContract(contract);
+            if (shell) {
+                const gate = shell.requireRuntime({ feature: slot.label, action: 'ai', slotId: slot.slotId });
+                if (isNimiConnectionRequiredResult(gate) && !gate.prompted && gate.reason !== 'unavailable') {
+                    shell.openCenter({ section: 'models', slotId: slot.slotId, prompt: { feature: slot.label, action: 'ai', slotId: slot.slotId } });
+                }
+            }
             const message = globalThis.document?.documentElement.lang.startsWith('zh')
                 ? `请点击窗口边缘的 Nimi 按钮，为「${slot.label}」选择可用模型。`
                 : `Choose a model for ${slot.label} with the Nimi button at the edge of the window.`;
@@ -201,8 +233,73 @@ export function createNimiPlatform({
         return selection;
     }
 
+    function handleDesktopShellLifecycle(type, detail, snapshot, liveScope) {
+        const revoked = type === 'nimi:revoked'
+            || detail?.reason === 'revoked'
+            || isSnapshotRevoked(snapshot);
+        if (revoked) {
+            desktopRevocationLocked = true;
+            desktopViewKey = null;
+            slotSnapshots.clear();
+            slotReads.clear();
+            cancelNimiWork('Nimi session revoked');
+            return;
+        }
+        const explicitSignedOut = detail?.reason === 'signed-out'
+            || snapshot?.runtime?.reason === 'signed-out'
+            || (!desktopRevocationLocked && snapshot?.identity?.status === 'signed-out');
+        if (explicitSignedOut) {
+            desktopRevocationLocked = false;
+            desktopViewKey = null;
+            slotSnapshots.clear();
+            slotReads.clear();
+            cancelNimiWork('Nimi session signed out');
+            return;
+        }
+        const nextScope = detail && 'scope' in detail ? detail.scope : (liveScope ?? null);
+        const nextViewKey = resolveStableViewKey(detail, snapshot, nextScope);
+        if (!nextScope || detail?.reason === 'manual-disconnect' || snapshot?.runtime?.reason === 'manual-disconnect') {
+            slotReads.clear();
+            if (!detail?.retained) {
+                slotSnapshots.clear();
+                desktopViewKey = null;
+            }
+            cancelNimiWork('Nimi connection changed');
+            return;
+        }
+        if (desktopViewKey && nextViewKey && desktopViewKey !== nextViewKey) {
+            slotSnapshots.clear();
+            slotReads.clear();
+            cancelNimiWork('Nimi session changed');
+        }
+        desktopRevocationLocked = false;
+        desktopViewKey = nextViewKey;
+    }
+
     if (typeof window !== 'undefined') {
+        const onDesktopScopeChange = (event) => {
+            const shell = getNimiShell(document);
+            handleDesktopShellLifecycle('nimi:scope-change', event.detail ?? null, shell?.snapshot, shell?.scope ?? null);
+        };
+        const onDesktopStateChange = (event) => {
+            const shell = getNimiShell(document);
+            handleDesktopShellLifecycle('nimi:state-change', event.detail ?? null, event.detail?.snapshot ?? shell?.snapshot, shell?.scope ?? null);
+        };
+        const onDesktopRevoked = (event) => {
+            const shell = getNimiShell(document);
+            handleDesktopShellLifecycle('nimi:revoked', event.detail ?? null, shell?.snapshot, null);
+        };
+        if (!isNimiWeb() && typeof document !== 'undefined') {
+            document.addEventListener('nimi:scope-change', onDesktopScopeChange);
+            document.addEventListener('nimi:state-change', onDesktopStateChange);
+            document.addEventListener('nimi:revoked', onDesktopRevoked);
+        }
         window.addEventListener('pagehide', () => {
+            if (!isNimiWeb() && typeof document !== 'undefined') {
+                document.removeEventListener('nimi:scope-change', onDesktopScopeChange);
+                document.removeEventListener('nimi:state-change', onDesktopStateChange);
+                document.removeEventListener('nimi:revoked', onDesktopRevoked);
+            }
             cancelNimiWork('Window closed or refreshed');
             if (!isNimiWeb()) disposeDesktopShell();
         });
@@ -229,5 +326,7 @@ export function createNimiPlatform({
         nimiSupports,
         refreshNimiConfig,
         requireNimiCapability,
+        handleDesktopShellLifecycle,
+        getDesktopLifecycleState: () => ({ viewKey: desktopViewKey, revocationLocked: desktopRevocationLocked }),
     };
 }

@@ -1,4 +1,4 @@
-#nimi-web-access{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:var(--nimi-surface-default,#242425);color:var(--nimi-text-primary,#ececef);padding:24px;font-family:system-ui,sans-serif;overflow:auto}
+#nimi-web-access{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:var(--nimi-surface-default,#242425);color:var(--nimi-text-primary,#ececef);padding:24px;font-family:system-ui,sans-serif;overflow:auto}
 #nimi-web-access.nimi-web-inline{display:contents}
 .nimi-web-account>div{flex-wrap:wrap}
 .nimi-web-account>div>span{white-space:nowrap}

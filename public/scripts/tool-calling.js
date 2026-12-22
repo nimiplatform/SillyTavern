@@ -338,7 +338,16 @@ export class ToolManager {
         try {
             const tool = this.#tools.get(name);
             if (!tool) {
-                throw new Error(`No tool with the name "${name}" has been registered.`);
+                throw Object.assign(
+                    new Error(`No tool with the name "${name}" has been registered.`),
+                    { confirmedFailure: true, unconfirmed: false },
+                );
+            }
+            if (!(await tool.shouldRegister())) {
+                throw Object.assign(
+                    new Error(`Tool "${name}" is not enabled for execution.`),
+                    { confirmedFailure: true, unconfirmed: false },
+                );
             }
 
             const invokeParameters = this.#parseParameters(parameters);
@@ -347,8 +356,8 @@ export class ToolManager {
         } catch (error) {
             console.error(`[ToolManager] An error occurred while invoking the tool "${name}":`, error);
 
-            if (error instanceof Error) {
-                error.cause = name;
+            if (error instanceof Error || (typeof error === 'object' && error !== null && typeof error.name === 'string' && typeof error.message === 'string')) {
+                try { error.cause = name; } catch { /* ignore read-only cause */ }
                 return error;
             }
 
@@ -837,6 +846,18 @@ export class ToolManager {
             let started = false;
             try {
                 assertNimiScope(scope);
+                if (Array.isArray(receipt.activeTools) && !receipt.activeTools.includes(effect.name)) {
+                    const rejected = Object.assign(
+                        new Error(`Tool "${effect.name}" was not explicitly selected for this turn.`),
+                        { confirmedFailure: true, unconfirmed: false, cause: effect.name },
+                    );
+                    effect.status = 'failed';
+                    effect.error = rejected.message;
+                    result.errors.push(rejected);
+                    await save();
+                    assertNimiScope(scope);
+                    continue;
+                }
                 assertToolEffectMayRun(effect, [...histories, { effects: plan.effects.slice(0, plan.effects.indexOf(effect)) }]);
                 effect.status = 'running'; await save();
                 assertNimiScope(scope);
@@ -847,23 +868,25 @@ export class ToolManager {
                 const value = await ToolManager.invokeFunctionTool(effect.name, effect.parameters, {
                     onIssued: async call => { effect.integrationCall = call; await save(); },
                 });
-                if (value instanceof Error) {
+                const errorValue = typeof value !== 'string' && value ? value : null;
+                if (errorValue) {
                     // Throwing after a callback started cannot prove that its
                     // effect did not happen. Only an explicit confirmed failure
                     // may be represented as failed rather than unconfirmed.
-                    if (value.integrationResult !== undefined) {
+                    if (errorValue.integrationResult !== undefined) {
                         // Retain an observed external result on the original
                         // receipt even when this App turn was stopped. The scope
                         // guard below still prevents any later business step.
-                        effect.status = 'completed'; effect.result = JSON.stringify(value.integrationResult);
+                        effect.status = 'completed'; effect.result = JSON.stringify(errorValue.integrationResult);
                     } else {
-                        effect.status = value.confirmedFailure === true && !value.unconfirmed ? 'failed' : 'unconfirmed'; effect.error = value.message;
+                        effect.status = errorValue.confirmedFailure === true && !errorValue.unconfirmed ? 'failed' : 'unconfirmed'; effect.error = errorValue.message;
                     }
-                    if (value.call) effect.integrationCall = value.call;
-                    result.errors.push(value);
+                    if (errorValue.call) effect.integrationCall = errorValue.call;
+                    result.errors.push(errorValue);
                 } else { effect.status = 'completed'; effect.result = value; }
                 await save();
                 assertNimiScope(scope);
+                if (errorValue?.name === 'AbortError') throw errorValue;
                 if (ToolManager.isStealthTool(effect.name)) result.stealthCalls.push(effect.name);
                 else result.invocations.push({ ...effectInvocation(effect, ToolManager.getDisplayName(effect.name)), reasoning: reasoningText || null });
             } catch (error) {

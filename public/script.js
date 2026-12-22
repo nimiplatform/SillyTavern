@@ -5543,7 +5543,15 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             const hasToolCalls = ToolManager.hasToolCalls(data);
             const shouldDeleteMessage = type !== 'swipe' && ['', '...'].includes(getMessage) && !reasoning;
             hasToolCalls && shouldDeleteMessage && await deleteLastMessage();
-            const invocationResult = await ToolManager.invokeFunctionTools(data, { reasoningText: reasoning, nimiEnvelope: data.nimi });
+            let invocationResult;
+            try {
+                invocationResult = await ToolManager.invokeFunctionTools(data, { reasoningText: reasoning, nimiEnvelope: data.nimi });
+            } catch (error) {
+                unblockGeneration(type);
+                streamingProcessor = null;
+                if (error?.name === 'AbortError') return;
+                throw error;
+            }
             const shouldStopGeneration = (!invocationResult.invocations.length && shouldDeleteMessage) || invocationResult.stealthCalls.length;
             if (hasToolCalls) {
                 if (shouldStopGeneration) {

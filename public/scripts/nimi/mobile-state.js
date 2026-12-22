@@ -1,13 +1,63 @@
+import { isSnapshotRevoked, resolveStableViewKey } from './web-runtime.js';
+
+/**
+ * Classifies Android mobile session transitions for `@nimiplatform/app-shell`.
+ * - Checks `pendingRevocation` & revocation reason codes FIRST.
+ * - Clears revocation latch & retires state on explicit `signed-out` (including state-change-only).
+ * - Immediately retires on `manual-disconnect`, `signed-out`, `revoked`, or `snapshot.issue`.
+ * - Preserves `session-changed` background suspend while signed-in without issue/manual reason.
+ * @param {any} snapshot
+ * @param {{ revocationLocked?: boolean }} [prevState]
+ * @param {any} [scopeChangeDetail]
+ */
+export function resolveMobileLifecycleState(snapshot, prevState = { revocationLocked: false }, scopeChangeDetail = null) {
+    const prevLocked = Boolean(prevState?.revocationLocked);
+    const revoked = scopeChangeDetail?.reason === 'revoked' || isSnapshotRevoked(snapshot);
+    if (revoked) {
+        return { mode: 'revoked', shouldRetire: true, revocationLocked: true, scope: null, workspaceViewKey: null };
+    }
+    const explicitSignedOut = scopeChangeDetail?.reason === 'signed-out'
+        || snapshot?.runtime?.reason === 'signed-out'
+        || (!prevLocked && snapshot?.identity?.status === 'signed-out');
+    if (explicitSignedOut) {
+        return { mode: 'signed-out', shouldRetire: true, revocationLocked: false, scope: null, workspaceViewKey: null };
+    }
+    if (scopeChangeDetail?.reason === 'manual-disconnect' || snapshot?.runtime?.reason === 'manual-disconnect') {
+        return { mode: 'manual-disconnect', shouldRetire: true, revocationLocked: prevLocked, scope: null, workspaceViewKey: null };
+    }
+    if (snapshot?.issue) {
+        return { mode: 'issue', shouldRetire: true, revocationLocked: prevLocked, scope: null, workspaceViewKey: null };
+    }
+    if (snapshot?.runtime?.status === 'unavailable') {
+        return { mode: 'unavailable', shouldRetire: true, revocationLocked: prevLocked, scope: null, workspaceViewKey: null };
+    }
+    if (snapshot?.identity?.status !== 'signed-in') {
+        return { mode: 'inactive', shouldRetire: true, revocationLocked: prevLocked, scope: null, workspaceViewKey: null };
+    }
+    const liveScope = snapshot.runtime?.status === 'connected' ? snapshot.runtime.scope : null;
+    if (liveScope && !liveScope.signal?.aborted) {
+        const workspaceViewKey = resolveStableViewKey(scopeChangeDetail, snapshot, liveScope);
+        return { mode: 'connected', shouldRetire: false, revocationLocked: false, scope: liveScope, workspaceViewKey };
+    }
+    if (prevLocked) {
+        return { mode: 'revoked', shouldRetire: true, revocationLocked: true, scope: null, workspaceViewKey: null };
+    }
+    return { mode: 'suspended', shouldRetire: false, revocationLocked: false, scope: null, workspaceViewKey: null };
+}
+
 /** Identity-owned UI choices. PC cookies, saved chats and AI workflows never live here. */
 export class MobileWorkspaceState {
     constructor(identitySignal, openPicker) {
         this.identitySignal = identitySignal; this.openPicker = openPicker;
         this.listeners = new Set(); this.revision = 0; this.drafts = new Map(); this.readyInputs = new Set();
         identitySignal.addEventListener('abort', () => {
-            this.binding = undefined; this.resume = undefined; this.choosing = undefined; this.selection = undefined;
-            this.chatView = undefined; this.chatPartition = undefined;
-            this.drafts.clear(); this.readyInputs.clear(); clearTimeout(this.timer); this.notify();
+            this.retire();
         }, { once: true });
+    }
+    retire() {
+        this.binding = undefined; this.resume = undefined; this.choosing = undefined; this.selection = undefined;
+        this.chatView = undefined; this.chatPartition = undefined;
+        this.drafts.clear(); this.readyInputs.clear(); clearTimeout(this.timer); this.notify();
     }
     subscribe = listener => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
     getRevision = () => this.revision;

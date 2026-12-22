@@ -1,7 +1,9 @@
 import { waitForNimiShell } from '@nimiplatform/app-shell';
 import {
-    bindSillyWebScope,
     bindHostedView,
+    clearSillyWebPrivateState,
+    isSillyWebRevocationLocked,
+    isSnapshotRevoked,
     applySillyWebUserCss,
     inspectSillyTunnelWorkspace,
     installSillyWebAssetHydration,
@@ -40,7 +42,9 @@ let originalNodes;
 
 function mask() {
     document.body.dataset.nimiWebReady = 'false';
-    document.body.append(container);
+    const shellNode = document.querySelector('body > nimi-shell');
+    if (shellNode) document.body.insertBefore(container, shellNode);
+    else document.body.append(container);
     container.classList.remove('nimi-web-inline');
 }
 
@@ -76,7 +80,7 @@ async function inspectTunnelWorkspace() {
     return status;
 }
 
-async function showBusinessLogin() {
+async function showBusinessLogin(scope) {
     originalNodes ??= [...document.body.childNodes].filter(node => node !== container && node.nodeName !== 'NIMI-SHELL');
     for (const node of originalNodes) node.remove();
     const response = await fetch('/nimi-login-template.html');
@@ -99,19 +103,30 @@ async function showBusinessLogin() {
     container.replaceChildren();
     window.dispatchEvent(new Event('nimi-business-login-required'));
     const confirmed = new Promise((resolve, reject) => {
+        const cleanup = () => {
+            window.removeEventListener('nimi-business-login', success);
+            scope?.signal?.removeEventListener('abort', onAbort);
+        };
+        const onAbort = () => {
+            cleanup();
+            reject(scope?.signal?.reason ?? new DOMException('The Nimi connection ended.', 'AbortError'));
+        };
         const success = async () => {
             try {
                 const status = await inspectTunnelWorkspace();
                 if (!status.ready || status.loginRequired) {
                     throw new Error('SillyTavern has not confirmed the business account.');
                 }
-                window.removeEventListener('nimi-business-login', success);
+                cleanup();
                 resolve(status);
             } catch (error) {
+                cleanup();
                 reject(error);
             }
         };
         window.addEventListener('nimi-business-login', success);
+        scope?.signal?.addEventListener('abort', onAbort, { once: true });
+        if (scope?.signal?.aborted) onAbort();
     });
     await import('/scripts/login.js');
     const finalStatus = await confirmed;
@@ -135,7 +150,7 @@ async function startOriginalApp(scope) {
     }
     let status = await inspectTunnelWorkspace();
     if (status.loginRequired) {
-        status = await showBusinessLogin();
+        status = await showBusinessLogin(scope);
     }
     scope.signal.throwIfAborted();
     const targetRef = scope.client?.primary?.bindingId || activeViewKey;
@@ -157,10 +172,15 @@ async function startOriginalApp(scope) {
     await applySillyWebUserCss();
 }
 
-function syncScope(shell) {
-    const view = bindHostedView(shell);
+function syncScope(shell, detail = null) {
+    const view = bindHostedView(shell, detail);
     if (!view) {
-        closeWorkspace();
+        const snapshot = shell.snapshot;
+        const explicitSignedOut = !isSnapshotRevoked(snapshot)
+            && (detail?.reason === 'signed-out'
+                || snapshot?.runtime?.reason === 'signed-out'
+                || (!isSillyWebRevocationLocked() && snapshot?.identity?.status === 'signed-out'));
+        closeWorkspace({ signedOut: explicitSignedOut });
         return;
     }
     const { scope, viewKey } = view;
@@ -169,6 +189,7 @@ function syncScope(shell) {
     const send = document.getElementById('send_but');
     if (send) send.inert = !scope;
     if (!scope) {
+        bootPromise = undefined;
         if (!originalStarted) {
             renderStatusCard(copy('Connect to your Nimi account and PC to open SillyTavern…', '请连接 Nimi 账号与电脑以打开 SillyTavern…'));
         }
@@ -189,11 +210,17 @@ function syncScope(shell) {
     });
 }
 
-function closeWorkspace() {
-    bindSillyWebScope(null);
-    if (activeViewKey) {
+function closeWorkspace({ signedOut = false } = {}) {
+    clearSillyWebPrivateState({ resetViewBinding: !originalStarted && signedOut });
+    bootPromise = undefined;
+    document.body.dataset.nimiDisconnected = 'true';
+    const send = document.getElementById('send_but');
+    if (send) send.inert = true;
+    if (activeViewKey || originalStarted) {
         mask();
         location.replace(location.pathname);
+    } else {
+        renderStatusCard(copy('Connect to your Nimi account and PC to open SillyTavern…', '请连接 Nimi 账号与电脑以打开 SillyTavern…'));
     }
 }
 
@@ -201,10 +228,10 @@ async function bootstrap() {
     mask();
     renderStatusCard(copy('Connecting to Nimi…', '正在连接 Nimi…'));
     const shell = await waitForNimiShell();
-    shell.addEventListener('nimi:scope-change', () => syncScope(shell));
-    shell.addEventListener('nimi:state-change', () => syncScope(shell));
-    shell.addEventListener('nimi:revoked', closeWorkspace);
-    window.addEventListener('nimi-web-ended', closeWorkspace);
+    shell.addEventListener('nimi:scope-change', (event) => syncScope(shell, event.detail));
+    shell.addEventListener('nimi:state-change', (event) => syncScope(shell, event.detail));
+    shell.addEventListener('nimi:revoked', () => syncScope(shell, { reason: 'revoked', scope: null, viewKey: null, retained: false }));
+    window.addEventListener('nimi-web-ended', () => closeWorkspace());
     syncScope(shell);
 }
 

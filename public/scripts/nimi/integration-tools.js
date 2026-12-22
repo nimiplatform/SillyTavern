@@ -20,13 +20,15 @@ export function mountNimiIntegrationTools(container) {
             const targets = await getNimiClient().integration.listConnections();
             list.replaceChildren();
             if (!targets.length) list.textContent = 'Allow access to a tool in Nimi Home, then check again.';
+            let prunedSelection = false;
             for (const target of targets) for (const operation of target.operations) {
                 const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([target.targetRef, operation.name])));
                 const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 32);
                 const name = `nimi_${hash}`;
                 const label = document.createElement('label'); const enable = document.createElement('input'); enable.type = 'checkbox';
-                enable.disabled = !target.available || !target.permittedOperations.includes(operation.name);
-                if (enable.disabled) selected.delete(name);
+                const isPermitted = () => Boolean(target.available && target.permittedOperations.includes(operation.name));
+                enable.disabled = !isPermitted();
+                if (enable.disabled && selected.delete(name)) prunedSelection = true;
                 enable.checked = selected.has(name);
                 label.append(enable, `${target.displayName} · ${operation.name} (${operation.effect})`);
                 const issue = document.createElement('span');
@@ -34,14 +36,22 @@ export function mountNimiIntegrationTools(container) {
                 label.append(issue);
                 const update = () => {
                     issue.textContent = '';
-                    if (!enable.checked) { selected.delete(name); registered.delete(name); ToolManager.unregisterFunctionTool(name); return; }
+                    if (!enable.checked || !isPermitted()) { selected.delete(name); registered.delete(name); ToolManager.unregisterFunctionTool(name); return; }
                     try {
                         ToolManager.registerFunctionTool({ name, displayName: `${target.displayName}: ${operation.name}`, description: operation.description,
-                            parameters: JSON.parse(operation.inputSchemaJson), action: (input, context) => invokeIntegrationCall(
-                                getNimiClient().integration, { targetRef: target.targetRef, operation: operation.name, inputJson: JSON.stringify(input) },
-                                beginNimiOperation(), context?.onIssued,
-                            ),
-                            shouldRegister: () => enable.checked && target.available, stealth: false });
+                            parameters: JSON.parse(operation.inputSchemaJson), action: (input, context) => {
+                                if (!enable.checked || !selected.has(name) || !isPermitted()) {
+                                    throw Object.assign(
+                                        new Error(`Tool "${target.displayName}: ${operation.name}" is not explicitly selected or permitted.`),
+                                        { confirmedFailure: true, unconfirmed: false },
+                                    );
+                                }
+                                return invokeIntegrationCall(
+                                    getNimiClient().integration, { targetRef: target.targetRef, operation: operation.name, inputJson: JSON.stringify(input) },
+                                    beginNimiOperation(), context?.onIssued,
+                                );
+                            },
+                            shouldRegister: () => enable.checked && selected.has(name) && isPermitted(), stealth: false });
                         selected.add(name); registered.add(name);
                     } catch (error) { enable.checked = false; issue.textContent = `Tool could not be enabled: ${error.message}`; }
                 };
@@ -52,6 +62,10 @@ export function mountNimiIntegrationTools(container) {
                 });
                 if (enable.checked) update();
                 list.append(label);
+            }
+            if (prunedSelection) {
+                extension_settings.nimi_tool_operations = [...selected];
+                saveSettingsDebounced();
             }
         } catch (error) { list.textContent = error.message; } finally { refresh.disabled = false; }
     });

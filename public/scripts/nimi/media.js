@@ -63,7 +63,7 @@ export async function runNimiMediaJob(spec, { signal, onSubmitted, inputAssets =
     const id = crypto.randomUUID();
     let job;
     try {
-        const selection = await requireNimiCapability(contract);
+        const selection = await requireNimiCapability(contract, { prompt: true });
         operation.guard();
         const effectiveSpec = spec.type === 'image-generate' ? resolveNimiImageSpec(spec, selection) : spec;
         const inputs = [...inputAssets];
@@ -91,10 +91,11 @@ export async function runNimiMediaJob(spec, { signal, onSubmitted, inputAssets =
         }
         // Persist the original submission identity and issued Job; recovery is
         // an explicit observation action, never automatic business resubmission.
+        const errorMessage = error instanceof Error ? error.message : String(error ?? '');
         await saveRecord(id, { status: operation.signal.aborted ? 'interrupted' : job?.status === 'completed' ? 'save-failed' : 'failed',
             ...(job ? { job: jobMetadata(job) } : {}),
-            ...(error.jobId ? { issuedJobId: error.jobId } : {}),
-            error: { message: error.message, reasonCode: error.reasonCode, traceId: error.traceId, jobId: error.jobId, details: error.details, interruption: error.interruption } }).catch(() => {});
+            ...(error?.jobId ? { issuedJobId: error.jobId } : {}),
+            error: { message: errorMessage, reasonCode: error?.reasonCode, traceId: error?.traceId, jobId: error?.jobId, details: error?.details, interruption: error?.interruption } }).catch(() => {});
         throw error;
     } finally { operation.end(); }
 }

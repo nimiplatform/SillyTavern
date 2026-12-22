@@ -8,10 +8,42 @@ let scope;
 let boundViewKey;
 let namespace = '';
 let ended = false;
+let revocationLocked = false;
 let assetHydrationInstalled = false;
 let mobileTunnelFetchInstalled = false;
 let userCssBlobUrl = '';
 const assetBlobUrls = new Map();
+
+export const REVOCATION_REASON_CODES = new Set([
+    'RUNTIME_CLIENT_SOURCE_PAUSED',
+    'RUNTIME_CLIENT_NOT_ADMITTED',
+    'SOURCE_NOT_ALLOWED',
+    'RUNTIME_CLIENT_CONTEXT_INVALID',
+    'PRIMARY_RUNTIME_BINDING_CHANGED',
+    'RUNTIME_CLIENT_SOURCE_CHANGED',
+]);
+
+export function isSnapshotRevoked(snapshot) {
+    if (!snapshot) return false;
+    return Boolean(
+        snapshot.pendingRevocation
+        || REVOCATION_REASON_CODES.has(snapshot.issue?.reasonCode ?? ''),
+    );
+}
+
+/**
+ * @param {any} detail
+ * @param {any} snapshot
+ * @param {any} [liveScope]
+ */
+export function resolveStableViewKey(detail, snapshot, liveScope = null) {
+    const activeScope = detail && 'scope' in detail ? detail.scope : liveScope;
+    return detail?.viewKey ?? snapshot?.webView?.viewKey ?? activeScope?.viewKey ?? null;
+}
+
+export function isSillyWebRevocationLocked() {
+    return revocationLocked;
+}
 
 export const isNimiWeb = () => isWeb;
 
@@ -82,16 +114,78 @@ export function matchesSillyTunnelRoute(routes, method, pathname) {
     return false;
 }
 
+export function clearSillyWebPrivateState({ resetViewBinding = false } = {}) {
+    bindSillyWebScope(null);
+    namespace = '';
+    ended = true;
+    const revoke = typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function'
+        ? (url) => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }
+        : () => {};
+    if (userCssBlobUrl) {
+        revoke(userCssBlobUrl);
+        userCssBlobUrl = '';
+    }
+    for (const pending of assetBlobUrls.values()) {
+        void pending.then(revoke).catch(() => {});
+    }
+    assetBlobUrls.clear();
+    if (resetViewBinding) {
+        boundViewKey = undefined;
+    }
+}
+
 // Only the admitted view owns the editor. Individual PC connections can change
 // while that same view remains authorized.
-export function bindHostedView(shell) {
-    const { identity, pendingRevocation, webView } = shell.snapshot;
-    const viewKey = identity.status === 'signed-in' && !pendingRevocation ? webView?.viewKey : null;
-    if (boundViewKey && boundViewKey !== viewKey) {
-        bindSillyWebScope(null);
+/**
+ * @param {any} shell
+ * @param {any} [detail]
+ */
+export function bindHostedView(shell, detail = null) {
+    const snapshot = shell?.snapshot;
+    const identity = snapshot?.identity;
+    const runtime = snapshot?.runtime;
+    const liveScope = detail && 'scope' in detail ? detail.scope : (shell?.scope ?? null);
+
+    // Check pendingRevocation & revocation reason codes FIRST.
+    const revoked = detail?.reason === 'revoked' || isSnapshotRevoked(snapshot);
+    if (revoked) {
+        revocationLocked = true;
+        clearSillyWebPrivateState();
         return null;
     }
-    const connection = viewKey ? shell.scope : null;
+
+    // Handle signed-out (including state-change-only explicit signed-out after
+    // manual-disconnect or revocation): clear revocation latch & private state.
+    const explicitSignedOut = detail?.reason === 'signed-out'
+        || runtime?.reason === 'signed-out'
+        || (!revocationLocked && identity?.status === 'signed-out');
+    if (explicitSignedOut) {
+        const hadBound = Boolean(boundViewKey);
+        revocationLocked = false;
+        clearSillyWebPrivateState({ resetViewBinding: !hadBound });
+        return hadBound ? null : { scope: null, viewKey: null, signedOut: true };
+    }
+
+    if (detail?.reason === 'manual-disconnect' || runtime?.reason === 'manual-disconnect') {
+        const hadBound = Boolean(boundViewKey);
+        clearSillyWebPrivateState({ resetViewBinding: !hadBound });
+        return hadBound ? null : { scope: null, viewKey: null };
+    }
+
+    if (revocationLocked && !(identity?.status === 'signed-in' && runtime?.status === 'connected' && liveScope && !liveScope.signal?.aborted)) {
+        clearSillyWebPrivateState();
+        return null;
+    }
+
+    const viewKey = identity?.status === 'signed-in'
+        ? resolveStableViewKey(detail, snapshot, liveScope)
+        : null;
+    if (boundViewKey && boundViewKey !== viewKey) {
+        clearSillyWebPrivateState();
+        return null;
+    }
+    const connection = viewKey ? liveScope : null;
+    if (connection) revocationLocked = false;
     bindSillyWebScope(connection, viewKey);
     return { scope: connection, viewKey };
 }
