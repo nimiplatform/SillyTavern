@@ -179,20 +179,23 @@ test('web-runtime inspects DC2 tunnel workspace, partitions caches, and exposes 
     assert.equal(runInContext('typeof runtime.executeSillyWebFetch', context), 'undefined');
 
     const { bindHostedView, getSillyWebScope } = context.runtime;
-    const snapshot = { identity: { status: 'signed-in' }, webView: { viewKey: 'same editor' } };
+    const snapshot = { identity: { status: 'signed-in' }, revoked: false, view: { viewKey: 'same editor', scope: /** @type {{ viewKey: string, signal: AbortSignal } | null} */ (null) } };
     const first = new AbortController();
     /** @type {{ snapshot: typeof snapshot, scope: { viewKey: string, signal: AbortSignal } | null }} */
     const shell = { snapshot, scope: { viewKey: 'connection-1', signal: first.signal } };
+    snapshot.view.scope = shell.scope;
     assert.equal(bindHostedView(shell).scope, shell.scope);
     assert.equal(getSillyWebScope(), shell.scope);
     first.abort();
     shell.scope = null;
+    snapshot.view.scope = shell.scope;
     assert.equal(bindHostedView(shell).scope, shell.scope);
     assert.throws(getSillyWebScope, /connection ended/);
     shell.scope = { viewKey: 'connection-2', signal: new AbortController().signal };
+    snapshot.view.scope = shell.scope;
     assert.equal(bindHostedView(shell).scope, shell.scope);
     assert.equal(getSillyWebScope(), shell.scope);
-    snapshot.webView = { viewKey: 'other account' };
+    snapshot.view = { viewKey: 'other account', scope: shell.scope };
     assert.equal(bindHostedView(shell), null);
     assert.throws(getSillyWebScope, /connection ended/);
 

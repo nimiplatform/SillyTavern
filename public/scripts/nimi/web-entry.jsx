@@ -3,7 +3,6 @@ import {
     bindHostedView,
     clearSillyWebPrivateState,
     isSillyWebRevocationLocked,
-    isSnapshotRevoked,
     applySillyWebUserCss,
     inspectSillyTunnelWorkspace,
     installSillyWebAssetHydration,
@@ -176,7 +175,7 @@ function syncScope(shell, detail = null) {
     const view = bindHostedView(shell, detail);
     if (!view) {
         const snapshot = shell.snapshot;
-        const explicitSignedOut = !isSnapshotRevoked(snapshot)
+        const explicitSignedOut = !snapshot.revoked
             && (detail?.reason === 'signed-out'
                 || snapshot?.runtime?.reason === 'signed-out'
                 || (!isSillyWebRevocationLocked() && snapshot?.identity?.status === 'signed-out'));

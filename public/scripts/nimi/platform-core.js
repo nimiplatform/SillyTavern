@@ -1,5 +1,5 @@
 /* global __NIMI_APP_SHELL_BOOTSTRAP__ */
-import { isNimiWeb, getSillyWebScope, isSnapshotRevoked, resolveStableViewKey } from './web-runtime.js';
+import { isNimiWeb, getSillyWebScope } from './web-runtime.js';
 import { toSdkInput } from './mobile-bridge.js';
 import { createNimiLocalAppTextModel } from '@nimiplatform/sdk/ai';
 import { createNimiLocalAppRuntimeScenarioJobClient } from '@nimiplatform/sdk/app';
@@ -233,10 +233,10 @@ export function createNimiPlatform({
         return selection;
     }
 
-    function handleDesktopShellLifecycle(type, detail, snapshot, liveScope) {
+    function handleDesktopShellLifecycle(type, detail, snapshot) {
         const revoked = type === 'nimi:revoked'
             || detail?.reason === 'revoked'
-            || isSnapshotRevoked(snapshot);
+            || snapshot?.revoked;
         if (revoked) {
             desktopRevocationLocked = true;
             desktopViewKey = null;
@@ -245,9 +245,10 @@ export function createNimiPlatform({
             cancelNimiWork('Nimi session revoked');
             return;
         }
+        desktopRevocationLocked = false;
         const explicitSignedOut = detail?.reason === 'signed-out'
             || snapshot?.runtime?.reason === 'signed-out'
-            || (!desktopRevocationLocked && snapshot?.identity?.status === 'signed-out');
+            || snapshot?.identity?.status === 'signed-out';
         if (explicitSignedOut) {
             desktopRevocationLocked = false;
             desktopViewKey = null;
@@ -256,11 +257,11 @@ export function createNimiPlatform({
             cancelNimiWork('Nimi session signed out');
             return;
         }
-        const nextScope = detail && 'scope' in detail ? detail.scope : (liveScope ?? null);
-        const nextViewKey = resolveStableViewKey(detail, snapshot, nextScope);
+        const nextScope = snapshot?.view?.scope;
+        const nextViewKey = snapshot?.view?.viewKey;
         if (!nextScope || detail?.reason === 'manual-disconnect' || snapshot?.runtime?.reason === 'manual-disconnect') {
             slotReads.clear();
-            if (!detail?.retained) {
+            if (!snapshot?.view) {
                 slotSnapshots.clear();
                 desktopViewKey = null;
             }
@@ -279,17 +280,19 @@ export function createNimiPlatform({
     if (typeof window !== 'undefined') {
         const onDesktopScopeChange = (event) => {
             const shell = getNimiShell(document);
-            handleDesktopShellLifecycle('nimi:scope-change', event.detail ?? null, shell?.snapshot, shell?.scope ?? null);
+            handleDesktopShellLifecycle('nimi:scope-change', event.detail ?? null, shell?.snapshot);
         };
         const onDesktopStateChange = (event) => {
             const shell = getNimiShell(document);
-            handleDesktopShellLifecycle('nimi:state-change', event.detail ?? null, event.detail?.snapshot ?? shell?.snapshot, shell?.scope ?? null);
+            handleDesktopShellLifecycle('nimi:state-change', event.detail ?? null, event.detail?.snapshot ?? shell?.snapshot);
         };
         const onDesktopRevoked = (event) => {
             const shell = getNimiShell(document);
-            handleDesktopShellLifecycle('nimi:revoked', event.detail ?? null, shell?.snapshot, null);
+            handleDesktopShellLifecycle('nimi:revoked', event.detail ?? null, shell?.snapshot);
         };
         if (!isNimiWeb() && typeof document !== 'undefined') {
+            const shell = getNimiShell(document);
+            if (shell?.ready) handleDesktopShellLifecycle('nimi:state-change', null, shell.snapshot);
             document.addEventListener('nimi:scope-change', onDesktopScopeChange);
             document.addEventListener('nimi:state-change', onDesktopStateChange);
             document.addEventListener('nimi:revoked', onDesktopRevoked);

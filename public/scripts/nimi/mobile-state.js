@@ -1,46 +1,39 @@
-import { isSnapshotRevoked, resolveStableViewKey } from './web-runtime.js';
-
 /**
  * Classifies Android mobile session transitions for `@nimiplatform/app-shell`.
- * - Checks `pendingRevocation` & revocation reason codes FIRST.
+ * - Uses the Shell revocation state before evaluating sign-out.
  * - Clears revocation latch & retires state on explicit `signed-out` (including state-change-only).
  * - Immediately retires on `manual-disconnect`, `signed-out`, `revoked`, or `snapshot.issue`.
  * - Preserves `session-changed` background suspend while signed-in without issue/manual reason.
  * @param {any} snapshot
- * @param {{ revocationLocked?: boolean }} [prevState]
  * @param {any} [scopeChangeDetail]
  */
-export function resolveMobileLifecycleState(snapshot, prevState = { revocationLocked: false }, scopeChangeDetail = null) {
-    const prevLocked = Boolean(prevState?.revocationLocked);
-    const revoked = scopeChangeDetail?.reason === 'revoked' || isSnapshotRevoked(snapshot);
+export function resolveMobileLifecycleState(snapshot, scopeChangeDetail = null) {
+    const revoked = scopeChangeDetail?.reason === 'revoked' || snapshot.revoked;
     if (revoked) {
         return { mode: 'revoked', shouldRetire: true, revocationLocked: true, scope: null, workspaceViewKey: null };
     }
     const explicitSignedOut = scopeChangeDetail?.reason === 'signed-out'
         || snapshot?.runtime?.reason === 'signed-out'
-        || (!prevLocked && snapshot?.identity?.status === 'signed-out');
+        || snapshot.identity.status === 'signed-out';
     if (explicitSignedOut) {
         return { mode: 'signed-out', shouldRetire: true, revocationLocked: false, scope: null, workspaceViewKey: null };
     }
     if (scopeChangeDetail?.reason === 'manual-disconnect' || snapshot?.runtime?.reason === 'manual-disconnect') {
-        return { mode: 'manual-disconnect', shouldRetire: true, revocationLocked: prevLocked, scope: null, workspaceViewKey: null };
+        return { mode: 'manual-disconnect', shouldRetire: true, revocationLocked: false, scope: null, workspaceViewKey: null };
     }
     if (snapshot?.issue) {
-        return { mode: 'issue', shouldRetire: true, revocationLocked: prevLocked, scope: null, workspaceViewKey: null };
+        return { mode: 'issue', shouldRetire: true, revocationLocked: false, scope: null, workspaceViewKey: null };
     }
     if (snapshot?.runtime?.status === 'unavailable') {
-        return { mode: 'unavailable', shouldRetire: true, revocationLocked: prevLocked, scope: null, workspaceViewKey: null };
+        return { mode: 'unavailable', shouldRetire: true, revocationLocked: false, scope: null, workspaceViewKey: null };
     }
     if (snapshot?.identity?.status !== 'signed-in') {
-        return { mode: 'inactive', shouldRetire: true, revocationLocked: prevLocked, scope: null, workspaceViewKey: null };
+        return { mode: 'inactive', shouldRetire: true, revocationLocked: false, scope: null, workspaceViewKey: null };
     }
-    const liveScope = snapshot.runtime?.status === 'connected' ? snapshot.runtime.scope : null;
+    const liveScope = snapshot.view?.scope;
     if (liveScope && !liveScope.signal?.aborted) {
-        const workspaceViewKey = resolveStableViewKey(scopeChangeDetail, snapshot, liveScope);
+        const workspaceViewKey = snapshot.view.viewKey;
         return { mode: 'connected', shouldRetire: false, revocationLocked: false, scope: liveScope, workspaceViewKey };
-    }
-    if (prevLocked) {
-        return { mode: 'revoked', shouldRetire: true, revocationLocked: true, scope: null, workspaceViewKey: null };
     }
     return { mode: 'suspended', shouldRetire: false, revocationLocked: false, scope: null, workspaceViewKey: null };
 }

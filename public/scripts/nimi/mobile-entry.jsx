@@ -144,17 +144,15 @@ function IdentityWorkspace({ identity, snapshot, lifecycle, retireEpoch }) {
 
 function App() {
     const snapshot = useMobileSessionSnapshot();
-    const lifecycleRef = useRef(resolveMobileLifecycleState(session.getSnapshot()));
     const retireEpochRef = useRef(0);
     const [, setLifecycleTick] = useState(0);
     const [, setLanguage] = useState(currentLanguage);
     useEffect(() => {
         const apply = (nextSnapshot, detail = null) => {
-            const nextLifecycle = resolveMobileLifecycleState(nextSnapshot, lifecycleRef.current, detail);
+            const nextLifecycle = resolveMobileLifecycleState(nextSnapshot, detail);
             if (nextLifecycle.shouldRetire) {
                 retireEpochRef.current += 1;
             }
-            lifecycleRef.current = nextLifecycle;
             setLifecycleTick((tick) => tick + 1);
         };
         const onScopeChange = (event) => apply(shell.snapshot, event.detail ?? null);
@@ -178,8 +176,7 @@ function App() {
         window.addEventListener('storage', syncLanguage);
         return () => window.removeEventListener('storage', syncLanguage);
     }, []);
-    const lifecycle = resolveMobileLifecycleState(snapshot, lifecycleRef.current, null);
-    lifecycleRef.current = lifecycle;
+    const lifecycle = resolveMobileLifecycleState(snapshot);
     const identity = snapshot.identity.status === 'signed-in' ? snapshot.identity : null;
     if (!identity || lifecycle.mode === 'revoked' || lifecycle.mode === 'signed-out' || lifecycle.mode === 'inactive') return null;
 

@@ -14,33 +14,6 @@ let mobileTunnelFetchInstalled = false;
 let userCssBlobUrl = '';
 const assetBlobUrls = new Map();
 
-export const REVOCATION_REASON_CODES = new Set([
-    'RUNTIME_CLIENT_SOURCE_PAUSED',
-    'RUNTIME_CLIENT_NOT_ADMITTED',
-    'SOURCE_NOT_ALLOWED',
-    'RUNTIME_CLIENT_CONTEXT_INVALID',
-    'PRIMARY_RUNTIME_BINDING_CHANGED',
-    'RUNTIME_CLIENT_SOURCE_CHANGED',
-]);
-
-export function isSnapshotRevoked(snapshot) {
-    if (!snapshot) return false;
-    return Boolean(
-        snapshot.pendingRevocation
-        || REVOCATION_REASON_CODES.has(snapshot.issue?.reasonCode ?? ''),
-    );
-}
-
-/**
- * @param {any} detail
- * @param {any} snapshot
- * @param {any} [liveScope]
- */
-export function resolveStableViewKey(detail, snapshot, liveScope = null) {
-    const activeScope = detail && 'scope' in detail ? detail.scope : liveScope;
-    return detail?.viewKey ?? snapshot?.webView?.viewKey ?? activeScope?.viewKey ?? null;
-}
-
 export function isSillyWebRevocationLocked() {
     return revocationLocked;
 }
@@ -144,24 +117,21 @@ export function bindHostedView(shell, detail = null) {
     const snapshot = shell?.snapshot;
     const identity = snapshot?.identity;
     const runtime = snapshot?.runtime;
-    const liveScope = detail && 'scope' in detail ? detail.scope : (shell?.scope ?? null);
-
-    // Check pendingRevocation & revocation reason codes FIRST.
-    const revoked = detail?.reason === 'revoked' || isSnapshotRevoked(snapshot);
+    const revoked = detail?.reason === 'revoked' || snapshot?.revoked;
     if (revoked) {
         revocationLocked = true;
         clearSillyWebPrivateState();
         return null;
     }
 
+    revocationLocked = false;
     // Handle signed-out (including state-change-only explicit signed-out after
     // manual-disconnect or revocation): clear revocation latch & private state.
     const explicitSignedOut = detail?.reason === 'signed-out'
         || runtime?.reason === 'signed-out'
-        || (!revocationLocked && identity?.status === 'signed-out');
+        || identity?.status === 'signed-out';
     if (explicitSignedOut) {
         const hadBound = Boolean(boundViewKey);
-        revocationLocked = false;
         clearSillyWebPrivateState({ resetViewBinding: !hadBound });
         return hadBound ? null : { scope: null, viewKey: null, signedOut: true };
     }
@@ -172,20 +142,12 @@ export function bindHostedView(shell, detail = null) {
         return hadBound ? null : { scope: null, viewKey: null };
     }
 
-    if (revocationLocked && !(identity?.status === 'signed-in' && runtime?.status === 'connected' && liveScope && !liveScope.signal?.aborted)) {
-        clearSillyWebPrivateState();
-        return null;
-    }
-
-    const viewKey = identity?.status === 'signed-in'
-        ? resolveStableViewKey(detail, snapshot, liveScope)
-        : null;
+    const viewKey = snapshot?.view?.viewKey ?? null;
     if (boundViewKey && boundViewKey !== viewKey) {
         clearSillyWebPrivateState();
         return null;
     }
-    const connection = viewKey ? liveScope : null;
-    if (connection) revocationLocked = false;
+    const connection = snapshot?.view?.scope ?? null;
     bindSillyWebScope(connection, viewKey);
     return { scope: connection, viewKey };
 }

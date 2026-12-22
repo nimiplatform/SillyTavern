@@ -1,3 +1,7 @@
+# SillyTavern 1.19.10 for Nimi
+
+- Chat checks the current workspace when the Web page opens or reconnects, including after sign-out.
+
 # SillyTavern 1.19.9 for Nimi
 
 - Choose models for chat, embeddings, images and speech in Nimi Center.

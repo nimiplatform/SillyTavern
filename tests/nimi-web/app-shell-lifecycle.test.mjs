@@ -5,7 +5,6 @@ import { createContext, runInContext } from 'node:vm';
 import { buildSync } from 'esbuild';
 import { parseAppManifestV2, projectShellBootstrapFromManifest } from '@nimiplatform/app-tools/vite';
 import { MobileWorkspaceState, resolveMobileLifecycleState } from '../../public/scripts/nimi/mobile-state.js';
-import { resolveStableViewKey, isSnapshotRevoked, REVOCATION_REASON_CODES } from '../../public/scripts/nimi/web-runtime.js';
 
 function createWebRuntimeContext() {
     const context = createContext({
@@ -25,59 +24,24 @@ function createWebRuntimeContext() {
     return context.runtime;
 }
 
-test('resolveStableViewKey stays consistent across Web transient reconnects and Desktop same-tick scope/state events', () => {
-    const webScope1 = { viewKey: 'connection-1', signal: new AbortController().signal };
-    const webScope2 = { viewKey: 'connection-2', signal: new AbortController().signal };
-    const webSnapshotConnected = {
-        identity: { status: 'signed-in', viewKey: 'identity-1' },
-        runtime: { status: 'connected', scope: webScope1 },
-        webView: { viewKey: 'web-1-1', scope: webScope1 },
-        pendingRevocation: false,
-        issue: null,
-    };
-    assert.equal(
-        resolveStableViewKey({ scope: webScope1, viewKey: 'web-1-1', retained: false, reason: 'connected' }, webSnapshotConnected, webScope1),
-        'web-1-1',
-    );
-    assert.equal(
-        resolveStableViewKey({ snapshot: webSnapshotConnected }, webSnapshotConnected, webScope1),
-        'web-1-1',
-    );
-    const webSnapshotReconnect = {
-        ...webSnapshotConnected,
-        runtime: { status: 'connected', scope: webScope2 },
-        webView: { viewKey: 'web-1-1', scope: webScope2 },
-    };
-    assert.equal(
-        resolveStableViewKey({ scope: webScope2, viewKey: 'web-1-1', retained: false, reason: 'connected' }, webSnapshotReconnect, webScope2),
-        'web-1-1',
-    );
-
-    // Desktop (`webView === null`): scope-change and same-tick state-change must agree on `connection-1`.
-    const desktopScope = { viewKey: 'connection-1', signal: new AbortController().signal };
-    const desktopSnapshot = {
-        identity: { status: 'signed-in', viewKey: 'identity-1' },
-        runtime: { status: 'connected', scope: desktopScope },
-        webView: null,
-        pendingRevocation: false,
-        issue: null,
-    };
-    const fromScopeChange = resolveStableViewKey(
-        { scope: desktopScope, viewKey: 'connection-1', retained: false, reason: 'connected' },
-        desktopSnapshot,
-        desktopScope,
-    );
-    const fromStateChange = resolveStableViewKey(
-        { snapshot: desktopSnapshot },
-        desktopSnapshot,
-        desktopScope,
-    );
-    assert.equal(fromScopeChange, 'connection-1');
-    assert.equal(fromStateChange, 'connection-1');
-    assert.notEqual(fromStateChange, 'identity-1');
+test('a retained Web view keeps the editor namespace without keeping its previous connection', () => {
+    const rt = createWebRuntimeContext();
+    const identity = { status: 'signed-in', viewKey: 'identity-1' };
+    const scope = { viewKey: 'connection-1', signal: new AbortController().signal };
+    /** @type {{ snapshot: { identity: typeof identity, revoked: boolean, view: { viewKey: string, scope: typeof scope | null } } }} */
+    const shell = { snapshot: { identity, revoked: false, view: { viewKey: 'web-1', scope } } };
+    assert.equal(rt.bindHostedView(shell).viewKey, 'web-1');
+    rt.setSillyWebNamespace('character-a');
+    shell.snapshot.view = { viewKey: 'web-1', scope: null };
+    assert.equal(rt.bindHostedView(shell).scope, null);
+    assert.equal(rt.getSillyWebNamespace(), 'character-a');
+    const fresh = { viewKey: 'connection-2', signal: new AbortController().signal };
+    shell.snapshot.view = { viewKey: 'web-1', scope: fresh };
+    assert.equal(rt.bindHostedView(shell).scope, fresh);
+    assert.equal(rt.getSillyWebNamespace(), 'character-a');
 });
 
-test('web-runtime checks pendingRevocation & revocation reason codes FIRST and clears latch & private state on state-change-only explicit signed-out', () => {
+test('web-runtime uses latched revocation before sign-out and clears latch & private state on state-change-only explicit signed-out', () => {
     const rt = createWebRuntimeContext();
     const firstAbort = new AbortController();
     const scope1 = { viewKey: 'connection-1', signal: firstAbort.signal };
@@ -87,6 +51,8 @@ test('web-runtime checks pendingRevocation & revocation reason codes FIRST and c
         snapshot: {
             identity: { status: 'signed-in', viewKey: 'identity-1' },
             runtime: { status: 'connected', scope: scope1 },
+            revoked: false,
+            view: { viewKey: 'web-1-1', scope: scope1 },
             webView: { viewKey: 'web-1-1', scope: scope1 },
             pendingRevocation: false,
             issue: null,
@@ -98,15 +64,17 @@ test('web-runtime checks pendingRevocation & revocation reason codes FIRST and c
     assert.equal(rt.getSillyWebNamespace(), 'ns-account-1');
     assert.equal(rt.isSillyWebRevocationLocked(), false);
 
-    // Revocation via issue.reasonCode while identity is still signed-in must latch immediately & clear private state.
+    // Revocation with a cleared issue while identity is still signed-in must latch immediately & clear private state.
     firstAbort.abort();
     shell.scope = null;
     shell.snapshot = {
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'unavailable' },
+        revoked: true,
+        view: null,
         webView: null,
         pendingRevocation: false,
-        issue: { area: 'runtime', reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED', message: 'Paused' },
+        issue: null,
     };
     assert.equal(rt.bindHostedView(shell, { snapshot: shell.snapshot }), null);
     assert.equal(rt.isSillyWebRevocationLocked(), true);
@@ -117,6 +85,8 @@ test('web-runtime checks pendingRevocation & revocation reason codes FIRST and c
     shell.snapshot = {
         identity: { status: 'signed-out' },
         runtime: { status: 'disconnected', reason: 'signed-out' },
+        revoked: true,
+        view: null,
         webView: null,
         pendingRevocation: true,
         issue: null,
@@ -128,6 +98,8 @@ test('web-runtime checks pendingRevocation & revocation reason codes FIRST and c
     shell.snapshot = {
         identity: { status: 'signed-out' },
         runtime: { status: 'disconnected' },
+        revoked: true,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
@@ -139,6 +111,8 @@ test('web-runtime checks pendingRevocation & revocation reason codes FIRST and c
     shell.snapshot = {
         identity: { status: 'signed-out' },
         runtime: { status: 'disconnected', reason: 'signed-out' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
@@ -158,6 +132,8 @@ test('web-runtime handles manual-disconnect followed by state-change-only explic
         snapshot: {
             identity: { status: 'signed-in', viewKey: 'identity-1' },
             runtime: { status: 'connected', scope: scope1 },
+            revoked: false,
+            view: { viewKey: 'web-1-1', scope: scope1 },
             webView: { viewKey: 'web-1-1', scope: scope1 },
             pendingRevocation: false,
             issue: null,
@@ -172,6 +148,8 @@ test('web-runtime handles manual-disconnect followed by state-change-only explic
     shell.snapshot = {
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'disconnected', reason: 'manual-disconnect' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
@@ -183,6 +161,8 @@ test('web-runtime handles manual-disconnect followed by state-change-only explic
     shell.snapshot = {
         identity: { status: 'signed-out' },
         runtime: { status: 'disconnected', reason: 'signed-out' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
@@ -222,15 +202,17 @@ test('Desktop platform-core keeps same-tick scope-change + state-change consiste
     const desktopSnapshot = {
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'connected', scope: scope1 },
+        revoked: false,
+        view: { viewKey: scope1.viewKey, scope: scope1 },
         webView: null,
         pendingRevocation: false,
         issue: null,
     };
 
     // Scope-change then same-tick state-change with webView === null must NOT cancel in-flight work or wipe slots.
-    app.handleDesktopShellLifecycle('nimi:scope-change', { scope: scope1, viewKey: 'connection-1', retained: false, reason: 'connected' }, desktopSnapshot, scope1);
+    app.handleDesktopShellLifecycle('nimi:scope-change', { scope: scope1, viewKey: 'connection-1', retained: false, reason: 'connected' }, desktopSnapshot);
     const operation = app.beginNimiOperation();
-    app.handleDesktopShellLifecycle('nimi:state-change', { snapshot: desktopSnapshot }, desktopSnapshot, scope1);
+    app.handleDesktopShellLifecycle('nimi:state-change', { snapshot: desktopSnapshot }, desktopSnapshot);
     assert.equal(operation.signal.aborted, false);
     assert.equal(app.getNimiModelLabel(), 'Local Chat');
     assert.deepEqual(app.getDesktopLifecycleState(), { viewKey: 'connection-1', revocationLocked: false });
@@ -239,11 +221,13 @@ test('Desktop platform-core keeps same-tick scope-change + state-change consiste
     const revokedSnapshot = {
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'unavailable' },
+        revoked: true,
+        view: null,
         webView: null,
         pendingRevocation: false,
-        issue: { area: 'runtime', reasonCode: 'RUNTIME_CLIENT_NOT_ADMITTED', message: 'Revoked' },
+        issue: null,
     };
-    app.handleDesktopShellLifecycle('nimi:state-change', { snapshot: revokedSnapshot }, revokedSnapshot, null);
+    app.handleDesktopShellLifecycle('nimi:state-change', { snapshot: revokedSnapshot }, revokedSnapshot);
     assert.equal(operation.signal.aborted, true);
     assert.equal(app.getNimiSelection('text.generate'), undefined);
     assert.deepEqual(app.getDesktopLifecycleState(), { viewKey: null, revocationLocked: true });
@@ -252,11 +236,13 @@ test('Desktop platform-core keeps same-tick scope-change + state-change consiste
     const signedOutSnapshot = {
         identity: { status: 'signed-out' },
         runtime: { status: 'disconnected', reason: 'signed-out' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
     };
-    app.handleDesktopShellLifecycle('nimi:state-change', { snapshot: signedOutSnapshot }, signedOutSnapshot, null);
+    app.handleDesktopShellLifecycle('nimi:state-change', { snapshot: signedOutSnapshot }, signedOutSnapshot);
     assert.deepEqual(app.getDesktopLifecycleState(), { viewKey: null, revocationLocked: false });
 });
 
@@ -274,6 +260,8 @@ test('mobile lifecycle preserves session-changed background suspend while immedi
     let lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'connected', scope: scope1 },
+        revoked: false,
+        view: { viewKey: scope1.viewKey, scope: scope1 },
         webView: null,
         pendingRevocation: false,
         issue: null,
@@ -287,10 +275,12 @@ test('mobile lifecycle preserves session-changed background suspend while immedi
     lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'disconnected', displayName: 'Home PC' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
-    }, lifecycle, { scope: null, viewKey: null, retained: false, reason: 'session-changed' });
+    }, { scope: null, viewKey: null, retained: false, reason: 'session-changed' });
     assert.equal(lifecycle.mode, 'suspended');
     assert.equal(lifecycle.shouldRetire, false);
     assert.deepEqual(state.snapshot('acct-1'), { text: 'Unsent harbor draft' });
@@ -300,10 +290,12 @@ test('mobile lifecycle preserves session-changed background suspend while immedi
     lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'disconnected', reason: 'manual-disconnect', displayName: 'Home PC' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
-    }, lifecycle, { scope: null, viewKey: null, retained: false, reason: 'manual-disconnect' });
+    }, { scope: null, viewKey: null, retained: false, reason: 'manual-disconnect' });
     assert.equal(lifecycle.mode, 'manual-disconnect');
     assert.equal(lifecycle.shouldRetire, true);
     state.retire();
@@ -317,10 +309,12 @@ test('mobile lifecycle preserves session-changed background suspend while immedi
     lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'unavailable' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: { area: 'runtime', reasonCode: 'DIRECT_CONNECTION_UNAVAILABLE', message: 'Offline' },
-    }, lifecycle);
+    });
     assert.equal(lifecycle.mode, 'issue');
     assert.equal(lifecycle.shouldRetire, true);
     state.retire();
@@ -332,35 +326,38 @@ test('mobile lifecycle preserves session-changed background suspend while immedi
     lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'unavailable' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
-    }, lifecycle);
+    });
     assert.equal(lifecycle.mode, 'unavailable');
     assert.equal(lifecycle.shouldRetire, true);
     lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'unavailable' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
-    }, lifecycle, { scope: null, viewKey: null, retained: false, reason: 'session-changed' });
+    }, { scope: null, viewKey: null, retained: false, reason: 'session-changed' });
     assert.equal(lifecycle.mode, 'unavailable');
     assert.equal(lifecycle.shouldRetire, true);
     state.retire();
     assert.equal(state.snapshot('acct-1'), undefined);
 
-    // 5. Revocation (`pendingRevocation` / revocation reasonCode) checked FIRST, cleared only on explicit signed-out!
-    for (const code of REVOCATION_REASON_CODES) {
-        assert.equal(isSnapshotRevoked({ pendingRevocation: false, issue: { reasonCode: code } }), true);
-    }
+    // The Shell keeps revocation active while sign-out is pending.
     lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-in', viewKey: 'identity-1' },
         runtime: { status: 'unavailable' },
+        revoked: true,
+        view: null,
         webView: null,
         pendingRevocation: false,
-        issue: { area: 'runtime', reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED', message: 'Paused' },
-    }, lifecycle);
+        issue: null,
+    });
     assert.equal(lifecycle.mode, 'revoked');
     assert.equal(lifecycle.shouldRetire, true);
     assert.equal(lifecycle.revocationLocked, true);
@@ -369,10 +366,12 @@ test('mobile lifecycle preserves session-changed background suspend while immedi
     lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-out' },
         runtime: { status: 'disconnected', reason: 'signed-out' },
+        revoked: true,
+        view: null,
         webView: null,
         pendingRevocation: true,
         issue: null,
-    }, lifecycle);
+    });
     assert.equal(lifecycle.mode, 'revoked');
     assert.equal(lifecycle.revocationLocked, true);
 
@@ -380,10 +379,12 @@ test('mobile lifecycle preserves session-changed background suspend while immedi
     lifecycle = resolveMobileLifecycleState({
         identity: { status: 'signed-out' },
         runtime: { status: 'disconnected', reason: 'signed-out' },
+        revoked: false,
+        view: null,
         webView: null,
         pendingRevocation: false,
         issue: null,
-    }, lifecycle);
+    });
     assert.equal(lifecycle.mode, 'signed-out');
     assert.equal(lifecycle.shouldRetire, true);
     assert.equal(lifecycle.revocationLocked, false);
