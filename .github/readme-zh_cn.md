@@ -1,3 +1,9 @@
+> **Nimi 独立适配版** · 原项目 [SillyTavern/SillyTavern](https://github.com/SillyTavern/SillyTavern)
+>
+> 本分支由 Nimi 维护，并非原项目官方发行，也不代表原项目方背书。[向 Nimi 反馈本版问题](https://github.com/nimiplatform/nimi/issues)。
+>
+> 欢迎原项目方接续维护。即使许可允许继续使用，我们也会按原项目方的意愿撤下适配版。[开源适配原则](https://github.com/nimiplatform/nimi/blob/main/OPEN_SOURCE_ADAPTATIONS.zh-CN.md) · [ecosystem@nimi.ai](mailto:ecosystem@nimi.ai)
+
 > [!IMPORTANT]  
 > 这里的信息可能已经过时或不完整，仅供您参考。请使用英文版本获取最新信息。
 
@@ -44,6 +50,8 @@ SillyTavern 于 2023 年 2 月作为 TavernAI 1.2.8 的一个分支开始，如�
 
 | [![][discord-shield-badge]][discord-link] | [加入我们的 Discord 社区！](https://discord.gg/sillytavern) 获取支持，分享喜爱的角色和 Prompt。 |
 | :---------------------------------------- | :---------------------------------------------------------------------------------------------- |
+
+Nimi 适配版请[向 Nimi 反馈](https://github.com/nimiplatform/nimi/issues)。以下渠道供原版使用。
 
 或者直接与开发人员联系：
 

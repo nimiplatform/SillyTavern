@@ -27,4 +27,4 @@ Android 客户端同样依赖电脑上的角色库。若上传中断，重新连
 
 ## 开源署名与帮助
 
-本应用基于上游开源项目 [SillyTavern](https://github.com/SillyTavern/SillyTavern) 适配，遵循 AGPL-3.0 协议发布。如需帮助或反馈问题，请前往 [GitHub Issues](https://github.com/nimiplatform/SillyTavern/issues) 提交受影响的功能和报错信息，切勿附上私人对话或凭据。
+本应用基于上游开源项目 [SillyTavern](https://github.com/SillyTavern/SillyTavern) 适配，遵循 AGPL-3.0 协议发布。如需帮助或反馈问题，请前往 [GitHub Issues](https://github.com/nimiplatform/nimi/issues) 提交受影响的功能和报错信息，切勿附上私人对话或凭据。

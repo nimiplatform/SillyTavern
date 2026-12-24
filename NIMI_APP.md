@@ -27,4 +27,4 @@ Android clients also depend on the running PC library. After reconnecting to the
 
 ## Attribution and help
 
-Adapted from upstream [SillyTavern](https://github.com/SillyTavern/SillyTavern) and distributed under AGPL-3.0. For help or bug reports, open an issue at [GitHub Issues](https://github.com/nimiplatform/SillyTavern/issues) with the affected feature and error message, excluding personal chats and credentials.
+Adapted from upstream [SillyTavern](https://github.com/SillyTavern/SillyTavern) and distributed under AGPL-3.0. For help or bug reports, open an issue at [GitHub Issues](https://github.com/nimiplatform/nimi/issues) with the affected feature and error message, excluding personal chats and credentials.

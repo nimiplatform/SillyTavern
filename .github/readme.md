@@ -1,3 +1,9 @@
+> **Independent Nimi adaptation** of [SillyTavern/SillyTavern](https://github.com/SillyTavern/SillyTavern)
+>
+> Nimi maintains this unofficial fork. No upstream endorsement is implied. [Report issues with this version to Nimi](https://github.com/nimiplatform/nimi/issues).
+>
+> Upstream maintainers are welcome to take over the integration. We honor requests to remove it even when the license allows continued use. [Adaptation policy](https://github.com/nimiplatform/nimi/blob/main/OPEN_SOURCE_ADAPTATIONS.md) · [ecosystem@nimi.ai](mailto:ecosystem@nimi.ai)
+
 <a name="readme-top"></a>
 
 ![][cover]
@@ -41,6 +47,8 @@ The hardware requirements are minimal: it will run on anything that can run Node
 
 | [![][discord-shield-badge]][discord-link] | [Join our Discord community!](https://discord.gg/sillytavern) Get support, share favorite characters and prompts. |
 | :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
+
+For the Nimi edition, [report issues to Nimi](https://github.com/nimiplatform/nimi/issues). The following channels are for the original project.
 
 Or get in touch with the developers directly:
 
