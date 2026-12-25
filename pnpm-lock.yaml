@@ -343,8 +343,8 @@ importers:
         specifier: ^20.3.0
         version: 20.3.0
       '@nimiplatform/app-tools':
-        specifier: ^0.18.1
-        version: 0.18.1
+        specifier: ^0.18.4
+        version: 0.18.4
       '@nimiplatform/nimi-coding':
         specifier: ^0.7.1
         version: 0.7.1
@@ -1678,8 +1678,8 @@ packages:
       '@capacitor/core':
         optional: true
 
-  '@nimiplatform/app-tools@0.18.1':
-    resolution: {integrity: sha512-ctdrXAwywxnd8D0UO/Qc0XTEASCptx1egWXpUyYf3VH1KV1j/jN4KE/Y1JPZ9yrlfy8InGFfA4TTpKkr0KlW1w==}
+  '@nimiplatform/app-tools@0.18.4':
+    resolution: {integrity: sha512-e0zzD0GRRQrMIWyeMuCh6oFRWtH9GRMSpgbc9SKstMNn1Azz70a1TLAiWb9izQZRKNQz7qKxWyUTCPpudJS9AA==}
     engines: {node: '>=24.24.0 <25.0.0'}
     hasBin: true
     peerDependencies:
@@ -7231,7 +7231,7 @@ snapshots:
       '@jimp/custom': 0.22.12
       '@jimp/plugin-blit': 0.22.12(@jimp/custom@0.22.12)
       '@jimp/plugin-resize': 0.22.12(@jimp/custom@0.22.12)
-      '@jimp/plugin-scale': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-resize@1.6.1)
+      '@jimp/plugin-scale': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-resize@0.22.12(@jimp/custom@0.22.12))
       '@jimp/utils': 0.22.12
 
   '@jimp/plugin-contain@1.6.1':
@@ -7250,7 +7250,7 @@ snapshots:
       '@jimp/custom': 0.22.12
       '@jimp/plugin-crop': 0.22.12(@jimp/custom@0.22.12)
       '@jimp/plugin-resize': 0.22.12(@jimp/custom@0.22.12)
-      '@jimp/plugin-scale': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-resize@1.6.1)
+      '@jimp/plugin-scale': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-resize@0.22.12(@jimp/custom@0.22.12))
       '@jimp/utils': 0.22.12
 
   '@jimp/plugin-cover@1.6.1':
@@ -7401,10 +7401,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@jimp/plugin-scale@0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-resize@1.6.1)':
+  '@jimp/plugin-scale@0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-resize@0.22.12(@jimp/custom@0.22.12))':
     dependencies:
       '@jimp/custom': 0.22.12
-      '@jimp/plugin-resize': 1.6.1
+      '@jimp/plugin-resize': 0.22.12(@jimp/custom@0.22.12)
       '@jimp/utils': 0.22.12
 
   '@jimp/plugin-shadow@0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-blur@0.22.12(@jimp/custom@0.22.12))(@jimp/plugin-resize@0.22.12(@jimp/custom@0.22.12))':
@@ -7453,7 +7453,7 @@ snapshots:
       '@jimp/plugin-print': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-blit@0.22.12(@jimp/custom@0.22.12))
       '@jimp/plugin-resize': 0.22.12(@jimp/custom@0.22.12)
       '@jimp/plugin-rotate': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-blit@0.22.12(@jimp/custom@0.22.12))(@jimp/plugin-crop@0.22.12(@jimp/custom@0.22.12))(@jimp/plugin-resize@0.22.12(@jimp/custom@0.22.12))
-      '@jimp/plugin-scale': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-resize@1.6.1)
+      '@jimp/plugin-scale': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-resize@0.22.12(@jimp/custom@0.22.12))
       '@jimp/plugin-shadow': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-blur@0.22.12(@jimp/custom@0.22.12))(@jimp/plugin-resize@0.22.12(@jimp/custom@0.22.12))
       '@jimp/plugin-threshold': 0.22.12(@jimp/custom@0.22.12)(@jimp/plugin-color@0.22.12(@jimp/custom@0.22.12))(@jimp/plugin-resize@0.22.12(@jimp/custom@0.22.12))
       timm: 1.7.1
@@ -7647,7 +7647,7 @@ snapshots:
     transitivePeerDependencies:
       - '@grpc/grpc-js'
 
-  '@nimiplatform/app-tools@0.18.1':
+  '@nimiplatform/app-tools@0.18.4':
     dependencies:
       '@napi-rs/image': 1.16.1
       pngjs: 7.0.0

@@ -174,7 +174,7 @@
     "@capacitor/cli": "8.6.0",
     "@chevrotain/types": "^11.2.0",
     "@electron/packager": "^20.3.0",
-    "@nimiplatform/app-tools": "^0.18.1",
+    "@nimiplatform/app-tools": "^0.18.4",
     "@nimiplatform/nimi-coding": "^0.7.1",
     "@tailwindcss/cli": "^4.3.3",
     "@types/archiver": "^6.0.3",
